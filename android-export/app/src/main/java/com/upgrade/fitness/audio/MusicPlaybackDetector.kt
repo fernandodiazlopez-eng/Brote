@@ -1,84 +1,45 @@
 package com.upgrade.fitness.audio
 
 import android.content.Context
-import android.media.AudioAttributes
 import android.media.AudioManager
 import android.media.AudioPlaybackConfiguration
-import android.os.Build
 import android.os.Handler
 import android.os.Looper
-import android.util.Log
+import android.os.SystemClock
+import com.upgrade.fitness.service.TimerForegroundService
 
-/**
- * Detector nativo en tiempo real de reproducción de música externa (Spotify, YouTube Music, Apple Music, etc.):
- * - Registra AudioPlaybackCallback en Android 8.0+ (API 26+) / Android 10+ (API 29+).
- * - Utiliza AudioManager.isMusicActive() para detección continua.
- * - Avisa instantáneamente a la app web para que Bug empiece a bailar al ritmo de la música.
- */
-class MusicPlaybackDetector(
-    private val context: Context,
-    private val onMusicStateChanged: (isPlaying: Boolean) -> Unit
-) {
-    private val audioManager = context.getSystemService(Context.AUDIO_SERVICE) as AudioManager
-    private val mainHandler = Handler(Looper.getMainLooper())
-    private var playbackCallback: AudioManager.AudioPlaybackCallback? = null
-    private var isCurrentlyPlaying = false
-
-    private val pollRunnable = object : Runnable {
-        override fun run() {
-            checkCurrentMusicState()
-            mainHandler.postDelayed(this, 1800L) // Verificación periódica ligera
-        }
+/** Observes playback, never microphone audio, notification content or song metadata. */
+class MusicPlaybackDetector(context: Context, private val onChanged: (Boolean) -> Unit) {
+    private val audio = context.getSystemService(Context.AUDIO_SERVICE) as AudioManager
+    private val handler = Handler(Looper.getMainLooper())
+    private var started = false
+    private var active = false
+    private var activeSince = 0L
+    private val callback = object : AudioManager.AudioPlaybackCallback() {
+        override fun onPlaybackConfigChanged(configs: List<AudioPlaybackConfiguration>) { sample() }
     }
-
+    private val poll = object : Runnable {
+        override fun run() { sample(); if (started) handler.postDelayed(this, 500) }
+    }
+    fun isPlaying() = active && !TimerForegroundService.isRinging
+    private fun sample() {
+        val audible = audio.isMusicActive && !TimerForegroundService.isRinging
+        if (audible && activeSince == 0L) activeSince = SystemClock.elapsedRealtime()
+        if (!audible) activeSince = 0L
+        // Short app beeps are not a music session.
+        val next = audible && SystemClock.elapsedRealtime() - activeSince >= 900
+        if (active != next) { active = next; onChanged(active) }
+    }
     fun start() {
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-            try {
-                playbackCallback = object : AudioManager.AudioPlaybackCallback() {
-                    override fun onPlaybackConfigChanged(configs: List<AudioPlaybackConfiguration>) {
-                        val hasActiveMedia = configs.any { config ->
-                            val isMediaUsage = config.audioAttributes.usage == AudioAttributes.USAGE_MEDIA ||
-                                    config.audioAttributes.usage == AudioAttributes.USAGE_GAME
-                            val isActive = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
-                                config.isActive
-                            } else true
-                            isMediaUsage && isActive
-                        }
-                        val isMusicActive = hasActiveMedia || audioManager.isMusicActive
-                        updateState(isMusicActive)
-                    }
-                }
-                audioManager.registerAudioPlaybackCallback(playbackCallback!!, mainHandler)
-            } catch (e: Exception) {
-                Log.w("MusicDetector", "No se pudo registrar AudioPlaybackCallback: ${e.message}")
-            }
-        }
-
-        // Comprobación inicial y sondeo de respaldo
-        mainHandler.post(pollRunnable)
+        if (started) return
+        started = true
+        try { audio.registerAudioPlaybackCallback(callback, handler) } catch (_: Exception) { }
+        handler.post(poll)
+        onChanged(active)
     }
-
-    private fun checkCurrentMusicState() {
-        val active = audioManager.isMusicActive
-        updateState(active)
-    }
-
-    private fun updateState(active: Boolean) {
-        if (active != isCurrentlyPlaying) {
-            isCurrentlyPlaying = active
-            onMusicStateChanged(active)
-        }
-    }
-
     fun stop() {
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O && playbackCallback != null) {
-            try {
-                audioManager.unregisterAudioPlaybackCallback(playbackCallback!!)
-            } catch (e: Exception) {
-                // Ignorar
-            }
-            playbackCallback = null
-        }
-        mainHandler.removeCallbacks(pollRunnable)
+        started = false
+        handler.removeCallbacks(poll)
+        try { audio.unregisterAudioPlaybackCallback(callback) } catch (_: Exception) { }
     }
 }

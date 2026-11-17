@@ -7,3 +7,10 @@ coverage/
 *.log
 .env*
 !.env.example
+
+# Cachés y configuración local de Android
+android-export/.gradle/
+android-export/.kotlin/
+android-export/local.properties
+*.jks
+*.keystore

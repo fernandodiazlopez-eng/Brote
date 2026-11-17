@@ -65,24 +65,21 @@ import java.time.ZoneId
 import java.util.Locale
 import kotlin.math.sin
 
-/**
- * ==============================================================================
- * UPGRADE FITNESS - ARCHIVO TODO-EN-UNO PARA ANDROID STUDIO (KOTLIN)
- * ==============================================================================
- * Este archivo contiene absolutamente TODO lo necesario:
- * 1. MainActivity con WebView de pantalla completa cargando tu app exacta.
- * 2. Detector automático de música (Spotify / YouTube Music / Apple Music) para que Bug baile.
- * 3. Temporizador con ForegroundService y AlarmManager (funciona con pantalla apagada en segundo plano).
- * 4. Alarma sonora EXCLUSIVA en auriculares (NUNCA suena por el altavoz externo del móvil).
- * 5. Vibración háptica nativa al terminar la cuenta atrás.
- * 6. Integración unificada con Health Connect (pasos y calorías de relojes/apps de salud).
- * ==============================================================================
- */
+import com.upgrade.fitness.audio.AudioRouter
+import com.upgrade.fitness.audio.MusicPlaybackDetector
+import com.upgrade.fitness.health.HealthConnectManager
+import com.upgrade.fitness.service.TimerForegroundService
+import androidx.webkit.WebViewAssetLoader
+import android.webkit.WebResourceResponse
 
 class MainActivity : AppCompatActivity() {
 
     companion object {
         private var instanceRef: WeakReference<MainActivity>? = null
+
+        fun notifyTimerStopped() {
+            instanceRef?.get()?.runOnUiThread { instanceRef?.get()?.notifyTimerState() }
+        }
 
         fun notifyTimerFinished() {
             instanceRef?.get()?.runOnUiThread {
@@ -94,6 +91,24 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
+    private var pendingBackup: String? = null
+    private var fileCallback: android.webkit.ValueCallback<Array<android.net.Uri>>? = null
+    private val saveBackupLauncher = registerForActivityResult(ActivityResultContracts.CreateDocument("application/json")) { uri ->
+        val content = pendingBackup
+        pendingBackup = null
+        if (uri != null && content != null) {
+            lifecycleScope.launch(Dispatchers.IO) {
+                try { contentResolver.openOutputStream(uri)?.bufferedWriter()?.use { it.write(content) } }
+                catch (_: Exception) { runOnUiThread { Toast.makeText(this@MainActivity, "No se pudo guardar la copia", Toast.LENGTH_LONG).show() } }
+            }
+        }
+    }
+    private val chooseFileLauncher = registerForActivityResult(ActivityResultContracts.StartActivityForResult()) { result ->
+        fileCallback?.onReceiveValue(android.webkit.WebChromeClient.FileChooserParams.parseResult(result.resultCode, result.data))
+        fileCallback = null
+    }
+
+    @Volatile private var cachedHealthJson = "{}"
     private lateinit var webView: WebView
     private lateinit var healthConnectManager: HealthConnectManager
     private lateinit var audioRouter: AudioRouter
@@ -102,20 +117,16 @@ class MainActivity : AppCompatActivity() {
     // Permisos de Health Connect
     private val healthPermissionLauncher = registerForActivityResult(
         PermissionController.createRequestPermissionResultContract()
-    ) { grantedPermissions ->
-        lifecycleScope.launch {
-            if (grantedPermissions.containsAll(healthConnectManager.requiredPermissions)) {
-                syncHealthData()
-            } else {
-                Toast.makeText(this@MainActivity, "Permisos de Health Connect incompletos", Toast.LENGTH_SHORT).show()
-            }
-        }
+    ) { granted ->
+        notifyPermissionResult("health", granted.contains(HealthPermission.getReadPermission(StepsRecord::class)))
+        healthConnectManager.invalidate()
+        syncHealthData()
     }
 
     // Permiso de notificaciones en Android 13+
     private val notificationPermissionLauncher = registerForActivityResult(
         ActivityResultContracts.RequestPermission()
-    ) { }
+    ) { granted -> notifyPermissionResult("notifications", granted) }
 
     @SuppressLint("SetJavaScriptEnabled")
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -132,6 +143,10 @@ class MainActivity : AppCompatActivity() {
         }
 
         webView = WebView(this).apply {
+            isVerticalScrollBarEnabled = false
+            isHorizontalScrollBarEnabled = false
+            scrollBarStyle = android.view.View.SCROLLBARS_INSIDE_OVERLAY
+            overScrollMode = android.view.View.OVER_SCROLL_NEVER
             layoutParams = FrameLayout.LayoutParams(
                 FrameLayout.LayoutParams.MATCH_PARENT,
                 FrameLayout.LayoutParams.MATCH_PARENT
@@ -140,6 +155,11 @@ class MainActivity : AppCompatActivity() {
         }
         rootLayout.addView(webView)
         setContentView(rootLayout)
+        onBackPressedDispatcher.addCallback(this, object : androidx.activity.OnBackPressedCallback(true) {
+            override fun handleOnBackPressed() {
+                if (webView.canGoBack()) webView.goBack() else finish()
+            }
+        })
 
         healthConnectManager = HealthConnectManager(this)
         audioRouter = AudioRouter(this)
@@ -150,20 +170,9 @@ class MainActivity : AppCompatActivity() {
         }
 
         setupWebView()
-        requestSystemPermissions()
 
-        // Cargar tu aplicación:
-        // Primero intenta cargar la versión compilada local en assets si existe;
-        // si no, carga la URL en vivo directamente:
-        val localAssetUrl = "file:///android_asset/dist/index.html"
-        val liveCloudUrl = "https://ais-pre-2jpxhfdo4bxnxffoakvzeb-570644915366.europe-west1.run.app"
 
-        try {
-            assets.open("dist/index.html").close()
-            webView.loadUrl(localAssetUrl)
-        } catch (e: Exception) {
-            webView.loadUrl(liveCloudUrl)
-        }
+        webView.loadUrl("https://appassets.androidplatform.net/assets/dist/index.html")
     }
 
     @SuppressLint("SetJavaScriptEnabled")
@@ -171,35 +180,62 @@ class MainActivity : AppCompatActivity() {
         val settings = webView.settings
         settings.javaScriptEnabled = true
         settings.domStorageEnabled = true
-        settings.databaseEnabled = true
-        settings.allowFileAccess = true
-        settings.allowContentAccess = true
+        settings.allowFileAccess = false
+        settings.allowContentAccess = false
         settings.mediaPlaybackRequiresUserGesture = false
         settings.cacheMode = WebSettings.LOAD_DEFAULT
 
-        webView.webChromeClient = WebChromeClient()
+        val assetLoader = WebViewAssetLoader.Builder()
+            .addPathHandler("/assets/", WebViewAssetLoader.AssetsPathHandler(this)).build()
+        webView.webChromeClient = object : WebChromeClient() {
+            override fun onShowFileChooser(view: WebView?, callback: android.webkit.ValueCallback<Array<android.net.Uri>>?, params: FileChooserParams?): Boolean {
+                fileCallback?.onReceiveValue(null)
+                fileCallback = callback
+                return try { chooseFileLauncher.launch(params?.createIntent() ?: Intent(Intent.ACTION_GET_CONTENT).setType("application/json")); true }
+                catch (_: Exception) { fileCallback?.onReceiveValue(null); fileCallback = null; false }
+            }
+        }
         webView.webViewClient = object : WebViewClient() {
             override fun shouldOverrideUrlLoading(view: WebView?, request: WebResourceRequest?): Boolean {
-                return false
+                return request?.url?.let {
+                    it.scheme != "https" || it.host != "appassets.androidplatform.net"
+                } ?: true
+            }
+
+            override fun shouldInterceptRequest(view: WebView?, request: WebResourceRequest?): WebResourceResponse? {
+                val uri = request?.url ?: return null
+                if (uri.host != "appassets.androidplatform.net") return null
+                if (uri.path?.startsWith("/assets/dist/") == true) return assetLoader.shouldInterceptRequest(uri)
+                // Existing UI assets use root-relative URLs; resolve them within the packaged build.
+                val path = uri.path?.removePrefix("/") ?: return null
+                if (path.split('/').contains("..")) return null
+                return try {
+                    val mime = android.webkit.MimeTypeMap.getSingleton()
+                        .getMimeTypeFromExtension(path.substringAfterLast('.', "")) ?: "application/octet-stream"
+                    WebResourceResponse(mime, "UTF-8", assets.open("dist/$path"))
+                } catch (_: Exception) { WebResourceResponse("text/plain", "UTF-8", 404, "Not Found", emptyMap(), null) }
             }
 
             override fun onPageFinished(view: WebView?, url: String?) {
                 super.onPageFinished(view, url)
+                notifyTimerState()
                 syncHealthData()
                 val audioManager = getSystemService(Context.AUDIO_SERVICE) as AudioManager
-                notifyMusicPlaybackChanged(audioManager.isMusicActive)
+                notifyMusicPlaybackChanged(musicPlaybackDetector.isPlaying())
             }
         }
 
         webView.addJavascriptInterface(AndroidNativeBridge(), "AndroidBridge")
-        webView.addJavascriptInterface(AndroidNativeBridge(), "AndroidStepCounter")
+
     }
 
     override fun onResume() {
         super.onResume()
         musicPlaybackDetector.start()
+        syncHealthData()
+        notifyTimerState()
         val audioManager = getSystemService(Context.AUDIO_SERVICE) as AudioManager
-        notifyMusicPlaybackChanged(audioManager.isMusicActive)
+        notifyMusicPlaybackChanged(musicPlaybackDetector.isPlaying())
     }
 
     override fun onPause() {
@@ -207,14 +243,22 @@ class MainActivity : AppCompatActivity() {
         musicPlaybackDetector.stop()
     }
 
+    private fun notifyPermissionResult(kind: String, granted: Boolean) {
+        val result = JSONObject().put("kind", kind).put("granted", granted)
+        runOnUiThread { if (::webView.isInitialized) webView.evaluateJavascript(
+            "window.dispatchEvent(new CustomEvent('nativePermissionResult', {detail: $result}));", null) }
+    }
+
     private fun requestSystemPermissions() {
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-            if (ContextCompat.checkSelfPermission(this, Manifest.permission.POST_NOTIFICATIONS)
-                != PackageManager.PERMISSION_GRANTED
-            ) {
-                notificationPermissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
-            }
-        }
+        if (Build.VERSION.SDK_INT >= 33 && ContextCompat.checkSelfPermission(this, Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) {
+            try { notificationPermissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS) }
+            catch (_: Exception) { notifyPermissionResult("notifications", false) }
+        } else notifyPermissionResult("notifications", true)
+    }
+
+    private fun notifyTimerState() {
+        if (!::webView.isInitialized) return
+        webView.evaluateJavascript("window.dispatchEvent(new Event('nativeTimerState'));", null)
     }
 
     fun notifyMusicPlaybackChanged(isPlaying: Boolean) {
@@ -231,17 +275,14 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
+    private var healthSyncJob: kotlinx.coroutines.Job? = null
     fun syncHealthData() {
-        lifecycleScope.launch {
+        if (healthSyncJob?.isActive == true) return
+        healthSyncJob = lifecycleScope.launch {
             val summary = healthConnectManager.getTodayHealthSummary()
-            val json = JSONObject().apply {
-                put("steps", summary.stepsToday)
-                put("calories", summary.caloriesBurnedTodayKcal)
-                put("distanceKm", summary.distanceTodayKm)
-                put("isHealthConnectAvailable", summary.isHealthConnectAvailable)
-                put("hasPermissions", summary.hasPermissions)
-            }
+            val json = summary.json
 
+            cachedHealthJson = json.toString()
             runOnUiThread {
                 webView.evaluateJavascript(
                     """
@@ -260,6 +301,7 @@ class MainActivity : AppCompatActivity() {
 
         @JavascriptInterface
         fun startTimer(seconds: Long, label: String) {
+            if (seconds !in 1..86400) return
             runOnUiThread {
                 val serviceIntent = Intent(this@MainActivity, TimerForegroundService::class.java).apply {
                     action = TimerForegroundService.ACTION_START_TIMER
@@ -281,6 +323,50 @@ class MainActivity : AppCompatActivity() {
                     action = TimerForegroundService.ACTION_STOP_TIMER
                 }
                 startService(serviceIntent)
+                webView.postDelayed({ notifyTimerState() }, 100)
+            }
+        }
+
+        @JavascriptInterface
+        fun getHealthSummary(): String = cachedHealthJson
+
+        @JavascriptInterface
+        fun getTimerState(): String = TimerForegroundService.snapshot(this@MainActivity)
+
+        @JavascriptInterface
+        fun saveBackup(content: String) {
+            if (content.length > 10000000) return
+            runOnUiThread {
+                pendingBackup = content
+                saveBackupLauncher.launch("upgrade-backup-${LocalDate.now()}.json")
+            }
+        }
+
+        @JavascriptInterface
+        fun requestTimerPermissions() { runOnUiThread { requestSystemPermissions() } }
+
+        @JavascriptInterface
+        fun timerNotificationsGranted(): Boolean = Build.VERSION.SDK_INT < 33 ||
+            ContextCompat.checkSelfPermission(this@MainActivity, Manifest.permission.POST_NOTIFICATIONS) == PackageManager.PERMISSION_GRANTED
+
+        @JavascriptInterface
+        fun openExactAlarmSettings() {
+            runOnUiThread {
+                if (Build.VERSION.SDK_INT >= 31) startActivity(Intent(android.provider.Settings.ACTION_REQUEST_SCHEDULE_EXACT_ALARM,
+                    android.net.Uri.parse("package:$packageName")))
+            }
+        }
+
+        @JavascriptInterface
+        fun exactAlarmsAllowed(): Boolean = Build.VERSION.SDK_INT < 31 ||
+            getSystemService(AlarmManager::class.java).canScheduleExactAlarms()
+
+        @JavascriptInterface
+        fun openHealthSettings() {
+            runOnUiThread {
+                try { startActivity(Intent(HealthConnectClient.ACTION_HEALTH_CONNECT_SETTINGS)) }
+                catch (_: Exception) { startActivity(Intent(Intent.ACTION_VIEW,
+                    android.net.Uri.parse("https://play.google.com/store/apps/details?id=com.google.android.apps.healthdata"))) }
             }
         }
 
@@ -292,18 +378,26 @@ class MainActivity : AppCompatActivity() {
         @JavascriptInterface
         fun isMusicPlaying(): Boolean {
             val audioManager = getSystemService(Context.AUDIO_SERVICE) as AudioManager
-            return audioManager.isMusicActive
+            return musicPlaybackDetector.isPlaying()
         }
 
         @JavascriptInterface
         fun requestHealthConnectPermissions() {
             runOnUiThread {
                 if (healthConnectManager.isAvailable()) {
-                    healthPermissionLauncher.launch(healthConnectManager.requiredPermissions)
+                    try { healthPermissionLauncher.launch(healthConnectManager.requiredPermissions) }
+                    catch (_: Exception) { notifyPermissionResult("health", false); syncHealthData() }
                 } else {
-                    Toast.makeText(this@MainActivity, "Health Connect no está instalado", Toast.LENGTH_LONG).show()
+                    notifyPermissionResult("health", false)
+                    syncHealthData()
                 }
             }
+        }
+
+        @JavascriptInterface
+        fun refreshHealthHistory() {
+            healthConnectManager.invalidate()
+            syncHealthData()
         }
 
         @JavascriptInterface
@@ -318,493 +412,14 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
-    override fun onBackPressed() {
-        if (webView.canGoBack()) {
-            webView.goBack()
-        } else {
-            super.onBackPressed()
-        }
-    }
-}
-
-/**
- * ==============================================================================
- * SERVICIO EN SEGUNDO PLANO PARA TEMPORIZADOR Y ALARMA EXACTA
- * ==============================================================================
- */
-class TimerForegroundService : Service() {
-
-    companion object {
-        const val CHANNEL_ID = "upgrade_timer_channel"
-        const val NOTIFICATION_ID = 1001
-
-        const val ACTION_START_TIMER = "com.upgrade.fitness.START_TIMER"
-        const val ACTION_STOP_TIMER = "com.upgrade.fitness.STOP_TIMER"
-        const val ACTION_ALARM_TRIGGERED = "com.upgrade.fitness.ALARM_TRIGGERED"
-
-        const val EXTRA_DURATION_SECONDS = "extra_duration_seconds"
-        const val EXTRA_LABEL = "extra_label"
-
-        var isRunning: Boolean = false
-            private set
-    }
-
-    private lateinit var audioRouter: AudioRouter
-    private lateinit var vibrationHelper: VibrationHelper
-    private lateinit var notificationManager: NotificationManager
-    private lateinit var alarmManager: AlarmManager
-
-    private var countDownTimer: CountDownTimer? = null
-    private var wakeLock: PowerManager.WakeLock? = null
-    private var alarmPendingIntent: PendingIntent? = null
-    private var currentLabel: String = "Descanso"
-
-    override fun onCreate() {
-        super.onCreate()
-        audioRouter = AudioRouter(this)
-        vibrationHelper = VibrationHelper(this)
-        notificationManager = getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
-        alarmManager = getSystemService(Context.ALARM_SERVICE) as AlarmManager
-
-        createNotificationChannel()
-
-        val powerManager = getSystemService(Context.POWER_SERVICE) as PowerManager
-        wakeLock = powerManager.newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "Upgrade:TimerWakeLock")
-    }
-
-    override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
-        when (intent?.action) {
-            ACTION_START_TIMER -> {
-                val seconds = intent.getLongExtra(EXTRA_DURATION_SECONDS, 60L)
-                currentLabel = intent.getStringExtra(EXTRA_LABEL) ?: "Descanso"
-                startCountdown(seconds)
-            }
-            ACTION_STOP_TIMER -> stopCountdown()
-            ACTION_ALARM_TRIGGERED -> onCountdownFinished()
-        }
-        return START_NOT_STICKY
-    }
-
-    private fun startCountdown(totalSeconds: Long) {
-        isRunning = true
-        startForeground(NOTIFICATION_ID, buildNotification(totalSeconds))
-
-        if (wakeLock?.isHeld == false) {
-            wakeLock?.acquire((totalSeconds + 10) * 1000L)
-        }
-
-        val triggerTimeMs = System.currentTimeMillis() + (totalSeconds * 1000L)
-        val alarmIntent = Intent(this, AlarmReceiver::class.java)
-        alarmPendingIntent = PendingIntent.getBroadcast(
-            this,
-            2002,
-            alarmIntent,
-            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
-        )
-
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
-            alarmManager.setExactAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, triggerTimeMs, alarmPendingIntent!!)
-        } else {
-            alarmManager.setExact(AlarmManager.RTC_WAKEUP, triggerTimeMs, alarmPendingIntent!!)
-        }
-
-        countDownTimer?.cancel()
-        countDownTimer = object : CountDownTimer(totalSeconds * 1000L, 1000L) {
-            override fun onTick(millisUntilFinished: Long) {
-                val left = millisUntilFinished / 1000L
-                notificationManager.notify(NOTIFICATION_ID, buildNotification(left))
-            }
-
-            override fun onFinish() {
-                onCountdownFinished()
-            }
-        }.start()
-    }
-
-    private fun onCountdownFinished() {
-        countDownTimer?.cancel()
-        alarmPendingIntent?.let { alarmManager.cancel(it) }
-
-        vibrationHelper.vibrateTimerFinished()
-        audioRouter.playAlarmIfHeadphonesConnected(durationMs = 4500)
-
-        val finishedNotification = NotificationCompat.Builder(this, CHANNEL_ID)
-            .setSmallIcon(android.R.drawable.ic_lock_idle_alarm)
-            .setContentTitle("¡Tiempo terminado! · Upgrade")
-            .setContentText("$currentLabel completado. ¡A por la siguiente serie!")
-            .setPriority(NotificationCompat.PRIORITY_HIGH)
-            .setAutoCancel(true)
-            .build()
-
-        notificationManager.notify(NOTIFICATION_ID, finishedNotification)
-        MainActivity.notifyTimerFinished()
-        stopSelf()
-    }
-
-    private fun stopCountdown() {
-        isRunning = false
-        countDownTimer?.cancel()
-        alarmPendingIntent?.let { alarmManager.cancel(it) }
-        audioRouter.stopAlarm()
-        vibrationHelper.cancel()
-
-        if (wakeLock?.isHeld == true) {
-            wakeLock?.release()
-        }
-
-        stopForeground(STOP_FOREGROUND_REMOVE)
-        stopSelf()
-    }
-
-    private fun buildNotification(secondsLeft: Long): Notification {
-        val minutes = secondsLeft / 60
-        val secs = secondsLeft % 60
-        val timeFormatted = String.format(Locale.getDefault(), "%02d:%02d", minutes, secs)
-
-        val openAppIntent = Intent(this, MainActivity::class.java).apply {
-            flags = Intent.FLAG_ACTIVITY_SINGLE_TOP
-        }
-        val openAppPendingIntent = PendingIntent.getActivity(
-            this,
-            0,
-            openAppIntent,
-            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
-        )
-
-        val cancelIntent = Intent(this, TimerForegroundService::class.java).apply {
-            action = ACTION_STOP_TIMER
-        }
-        val cancelPendingIntent = PendingIntent.getService(
-            this,
-            1,
-            cancelIntent,
-            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
-        )
-
-        return NotificationCompat.Builder(this, CHANNEL_ID)
-            .setSmallIcon(android.R.drawable.ic_lock_idle_alarm)
-            .setContentTitle("$timeFormatted · $currentLabel")
-            .setContentText("Temporizador activo de Upgrade en segundo plano")
-            .setContentIntent(openAppPendingIntent)
-            .addAction(android.R.drawable.ic_menu_close_clear_cancel, "Detener", cancelPendingIntent)
-            .setOngoing(true)
-            .setOnlyAlertOnce(true)
-            .setPriority(NotificationCompat.PRIORITY_LOW)
-            .build()
-    }
-
-    private fun createNotificationChannel() {
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-            val channel = NotificationChannel(
-                CHANNEL_ID,
-                "Temporizador de Entrenamiento",
-                NotificationManager.IMPORTANCE_LOW
-            )
-            notificationManager.createNotificationChannel(channel)
-        }
-    }
-
     override fun onDestroy() {
+        musicPlaybackDetector.stop()
+        webView.removeJavascriptInterface("AndroidBridge")
+        fileCallback?.onReceiveValue(null)
+        fileCallback = null
+        webView.destroy()
+        instanceRef = null
         super.onDestroy()
-        stopCountdown()
     }
 
-    override fun onBind(intent: Intent?): IBinder? = null
-}
-
-/**
- * ==============================================================================
- * RECEPTOR DE ALARMA EXACTA PARA MODO DOZE
- * ==============================================================================
- */
-class AlarmReceiver : BroadcastReceiver() {
-    override fun onReceive(context: Context, intent: Intent?) {
-        val serviceIntent = Intent(context, TimerForegroundService::class.java).apply {
-            action = TimerForegroundService.ACTION_ALARM_TRIGGERED
-        }
-        context.startService(serviceIntent)
-    }
-}
-
-/**
- * ==============================================================================
- * DETECTOR EN TIEMPO REAL DE MÚSICA (SPOTIFY, YOUTUBE MUSIC, ETC.)
- * ==============================================================================
- */
-class MusicPlaybackDetector(
-    private val context: Context,
-    private val onMusicStateChanged: (isPlaying: Boolean) -> Unit
-) {
-    private val audioManager = context.getSystemService(Context.AUDIO_SERVICE) as AudioManager
-    private val mainHandler = Handler(Looper.getMainLooper())
-    private var playbackCallback: AudioManager.AudioPlaybackCallback? = null
-    private var isCurrentlyPlaying = false
-
-    private val pollRunnable = object : Runnable {
-        override fun run() {
-            val active = audioManager.isMusicActive
-            if (active != isCurrentlyPlaying) {
-                isCurrentlyPlaying = active
-                onMusicStateChanged(active)
-            }
-            mainHandler.postDelayed(this, 1800L)
-        }
-    }
-
-    fun start() {
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-            try {
-                playbackCallback = object : AudioManager.AudioPlaybackCallback() {
-                    override fun onPlaybackConfigChanged(configs: List<AudioPlaybackConfiguration>) {
-                        val hasActiveMedia = configs.any { config ->
-                            val isMedia = config.audioAttributes.usage == AudioAttributes.USAGE_MEDIA ||
-                                    config.audioAttributes.usage == AudioAttributes.USAGE_GAME
-                            val active = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) config.isActive else true
-                            isMedia && active
-                        }
-                        val isPlaying = hasActiveMedia || audioManager.isMusicActive
-                        if (isPlaying != isCurrentlyPlaying) {
-                            isCurrentlyPlaying = isPlaying
-                            onMusicStateChanged(isPlaying)
-                        }
-                    }
-                }
-                audioManager.registerAudioPlaybackCallback(playbackCallback!!, mainHandler)
-            } catch (e: Exception) {
-                Log.w("MusicDetector", "Error al registrar callback: ${e.message}")
-            }
-        }
-        mainHandler.post(pollRunnable)
-    }
-
-    fun stop() {
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O && playbackCallback != null) {
-            try {
-                audioManager.unregisterAudioPlaybackCallback(playbackCallback!!)
-            } catch (e: Exception) { }
-            playbackCallback = null
-        }
-        mainHandler.removeCallbacks(pollRunnable)
-    }
-}
-
-/**
- * ==============================================================================
- * ENRUTAMIENTO DE ALARMA EXCLUSIVO PARA AURICULARES (JAMÁS EN ALTAVOZ)
- * ==============================================================================
- */
-class AudioRouter(private val context: Context) {
-
-    private val audioManager = context.getSystemService(Context.AUDIO_SERVICE) as AudioManager
-    private var activeAudioTrack: AudioTrack? = null
-
-    fun areHeadphonesConnected(): Boolean {
-        return if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
-            val devices = audioManager.getDevices(AudioManager.GET_DEVICES_OUTPUTS)
-            devices.any { device ->
-                when (device.type) {
-                    AudioDeviceInfo.TYPE_WIRED_HEADPHONES,
-                    AudioDeviceInfo.TYPE_WIRED_HEADSET,
-                    AudioDeviceInfo.TYPE_USB_HEADSET,
-                    AudioDeviceInfo.TYPE_USB_DEVICE,
-                    AudioDeviceInfo.TYPE_BLUETOOTH_A2DP,
-                    AudioDeviceInfo.TYPE_BLUETOOTH_SCO,
-                    AudioDeviceInfo.TYPE_HEARING_AID,
-                    AudioDeviceInfo.TYPE_BLE_HEADSET,
-                    AudioDeviceInfo.TYPE_BLE_SPEAKER -> true
-                    else -> false
-                }
-            }
-        } else {
-            @Suppress("DEPRECATION")
-            audioManager.isWiredHeadsetOn || audioManager.isBluetoothA2dpOn
-        }
-    }
-
-    fun playAlarmIfHeadphonesConnected(durationMs: Long = 4000) {
-        if (!areHeadphonesConnected()) {
-            Log.i("AudioRouter", "Auriculares NO detectados. No sonará por el altavoz.")
-            return
-        }
-
-        stopAlarm()
-
-        try {
-            val sampleRate = 44100
-            val totalSamples = ((durationMs / 1000.0) * sampleRate).toInt()
-            val audioData = ShortArray(totalSamples)
-
-            val baseFreq = 880.0
-            val harmonicFreq = 1760.0
-            val pulseFreq = 4.0
-
-            for (i in 0 until totalSamples) {
-                val t = i.toDouble() / sampleRate
-                val pulseEnvelope = (0.5 * (1.0 + sin(2.0 * Math.PI * pulseFreq * t))).coerceIn(0.0, 1.0)
-                val wave = (0.6 * sin(2.0 * Math.PI * baseFreq * t)) + (0.4 * sin(2.0 * Math.PI * harmonicFreq * t))
-                val sampleValue = (wave * pulseEnvelope * Short.MAX_VALUE * 0.85).toInt()
-                audioData[i] = sampleValue.coerceIn(Short.MIN_VALUE.toInt(), Short.MAX_VALUE.toInt()).toShort()
-            }
-
-            val audioAttributes = AudioAttributes.Builder()
-                .setUsage(AudioAttributes.USAGE_MEDIA)
-                .setContentType(AudioAttributes.CONTENT_TYPE_MUSIC)
-                .build()
-
-            val audioFormat = AudioFormat.Builder()
-                .setSampleRate(sampleRate)
-                .setEncoding(AudioFormat.ENCODING_PCM_16BIT)
-                .setChannelMask(AudioFormat.CHANNEL_OUT_MONO)
-                .build()
-
-            val bufferSize = AudioTrack.getMinBufferSize(
-                sampleRate,
-                AudioFormat.CHANNEL_OUT_MONO,
-                AudioFormat.ENCODING_PCM_16BIT
-            ).coerceAtLeast(audioData.size * 2)
-
-            val track = AudioTrack(
-                audioAttributes,
-                audioFormat,
-                bufferSize,
-                AudioTrack.MODE_STATIC,
-                AudioManager.AUDIO_SESSION_ID_GENERATE
-            )
-
-            track.write(audioData, 0, audioData.size)
-            track.play()
-            activeAudioTrack = track
-
-        } catch (e: Exception) {
-            Log.e("AudioRouter", "Error: ${e.message}")
-        }
-    }
-
-    fun stopAlarm() {
-        try {
-            activeAudioTrack?.let {
-                if (it.playState == AudioTrack.PLAYSTATE_PLAYING) it.stop()
-                it.release()
-            }
-        } catch (e: Exception) { }
-        activeAudioTrack = null
-    }
-}
-
-/**
- * ==============================================================================
- * VIBRACIÓN HÁPTICA DEL DISPOSITIVO
- * ==============================================================================
- */
-class VibrationHelper(private val context: Context) {
-
-    private val vibratorManager: VibratorManager? =
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
-            context.getSystemService(Context.VIBRATOR_MANAGER_SERVICE) as? VibratorManager
-        } else null
-
-    private val legacyVibrator: Vibrator? =
-        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.S) {
-            @Suppress("DEPRECATION")
-            context.getSystemService(Context.VIBRATOR_SERVICE) as? Vibrator
-        } else null
-
-    fun vibrateTimerFinished() {
-        val timings = longArrayOf(0, 400, 150, 400, 150, 600)
-        val amplitudes = intArrayOf(0, 255, 0, 255, 0, 255)
-
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S && vibratorManager != null) {
-            val effect = VibrationEffect.createWaveform(timings, amplitudes, -1)
-            val combined = CombinedVibration.createParallel(effect)
-            vibratorManager.vibrate(combined)
-        } else if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-            val vibrator = context.getSystemService(Context.VIBRATOR_SERVICE) as? Vibrator
-            val effect = VibrationEffect.createWaveform(timings, amplitudes, -1)
-            vibrator?.vibrate(effect)
-        } else {
-            @Suppress("DEPRECATION")
-            legacyVibrator?.vibrate(timings, -1)
-        }
-    }
-
-    fun cancel() {
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) vibratorManager?.cancel()
-        else {
-            @Suppress("DEPRECATION")
-            legacyVibrator?.cancel()
-        }
-    }
-}
-
-/**
- * ==============================================================================
- * CLIENTE DE HEALTH CONNECT (PASOS Y CALORÍAS DE APPS DE SALUD)
- * ==============================================================================
- */
-data class HealthSummary(
-    val stepsToday: Long = 0,
-    val caloriesBurnedTodayKcal: Double = 0.0,
-    val distanceTodayKm: Double = 0.0,
-    val isHealthConnectAvailable: Boolean = false,
-    val hasPermissions: Boolean = false
-)
-
-class HealthConnectManager(private val context: Context) {
-
-    private val healthConnectClient: HealthConnectClient? by lazy {
-        if (isAvailable()) HealthConnectClient.getOrCreate(context) else null
-    }
-
-    val requiredPermissions = setOf(
-        HealthPermission.getReadPermission(StepsRecord::class),
-        HealthPermission.getReadPermission(TotalCaloriesBurnedRecord::class),
-        HealthPermission.getReadPermission(DistanceRecord::class),
-        HealthPermission.getReadPermission(ExerciseSessionRecord::class)
-    )
-
-    fun isAvailable(): Boolean = HealthConnectClient.getSdkStatus(context) == HealthConnectClient.SDK_AVAILABLE
-
-    suspend fun hasAllPermissions(): Boolean = withContext(Dispatchers.IO) {
-        val client = healthConnectClient ?: return@withContext false
-        val granted = client.permissionController.getGrantedPermissions()
-        return@withContext granted.containsAll(requiredPermissions)
-    }
-
-    suspend fun getTodayHealthSummary(): HealthSummary = withContext(Dispatchers.IO) {
-        val client = healthConnectClient ?: return@withContext HealthSummary(isHealthConnectAvailable = false)
-        if (!hasAllPermissions()) {
-            return@withContext HealthSummary(isHealthConnectAvailable = true, hasPermissions = false)
-        }
-
-        try {
-            val zoneId = ZoneId.systemDefault()
-            val startOfDay = LocalDate.now().atStartOfDay(zoneId).toInstant()
-            val now = Instant.now()
-            val timeRange = TimeRangeFilter.between(startOfDay, now)
-
-            val request = AggregateRequest(
-                metrics = setOf(
-                    StepsRecord.COUNT_TOTAL,
-                    TotalCaloriesBurnedRecord.ENERGY_TOTAL,
-                    DistanceRecord.DISTANCE_TOTAL
-                ),
-                timeRangeFilter = timeRange
-            )
-
-            val response = client.aggregate(request)
-            val steps = response[StepsRecord.COUNT_TOTAL] ?: 0L
-            val energy = response[TotalCaloriesBurnedRecord.ENERGY_TOTAL]?.inKilocalories ?: 0.0
-            val distanceMeters = response[DistanceRecord.DISTANCE_TOTAL]?.inMeters ?: 0.0
-
-            return@withContext HealthSummary(
-                stepsToday = steps,
-                caloriesBurnedTodayKcal = energy,
-                distanceTodayKm = distanceMeters / 1000.0,
-                isHealthConnectAvailable = true,
-                hasPermissions = true
-            )
-        } catch (e: Exception) {
-            return@withContext HealthSummary(isHealthConnectAvailable = true, hasPermissions = true)
-        }
-    }
 }

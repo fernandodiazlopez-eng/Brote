@@ -1,3 +1,4 @@
+import { AndroidHealthCard } from './AndroidHealthCard';
 /**
  * Ventanas modales de Perfil:
  * 1) Información detallada del sistema de puntos, descanso y memoria muscular.
@@ -414,7 +415,7 @@ export const ProfileSettingsModal: React.FC<ProfileSettingsModalProps> = ({
   onChangeMuteBugText,
   muteBugBounceSound = false,
   onChangeMuteBugBounceSound,
-  bugMusicMode = 'off',
+  bugMusicMode = 'auto',
   onChangeBugMusicMode,
   bugSelectedHat = 'none',
   onChangeBugSelectedHat,
@@ -1063,6 +1064,8 @@ export const ProfileSettingsModal: React.FC<ProfileSettingsModalProps> = ({
               </div>
             )}
 
+            <AndroidHealthCard onEnableSteps={() => onChangeMotionSteps?.(true)} />
+
             {/* Permisos opcionales del móvil (alarma y actividad física / podómetro) */}
             {(onChangeTimerNotifications || onChangeMotionSteps) && (
               <div className="pt-3 border-t border-subtle space-y-3">
@@ -1347,8 +1350,12 @@ export const ProfileSettingsModal: React.FC<ProfileSettingsModalProps> = ({
                   <div
                     role="group"
                     aria-label={t.settings_bug_music_label}
-                    className="seg-group grid grid-cols-2 gap-1"
+                    className="seg-group grid grid-cols-3 gap-1"
                   >
+                    <button type="button" onClick={() => onChangeBugMusicMode('auto')} aria-pressed={bugMusicMode === 'auto'}
+                      className={`seg-btn min-h-[38px] px-2 py-1.5 text-xs ${bugMusicMode === 'auto' ? 'seg-btn-active' : ''}`}>
+                      Auto
+                    </button>
                     <button
                       type="button"
                       onClick={() => onChangeBugMusicMode('on')}
@@ -1363,14 +1370,15 @@ export const ProfileSettingsModal: React.FC<ProfileSettingsModalProps> = ({
                     <button
                       type="button"
                       onClick={() => onChangeBugMusicMode('off')}
-                      aria-pressed={bugMusicMode !== 'on'}
+                      aria-pressed={bugMusicMode === 'off'}
                       className={`seg-btn min-h-[38px] px-3 py-1.5 text-xs flex items-center justify-center whitespace-nowrap ${
-                        bugMusicMode !== 'on' ? 'seg-btn-active' : ''
+                        bugMusicMode === 'off' ? 'seg-btn-active' : ''
                       }`}
                     >
                       {t.settings_bug_music_off}
                     </button>
                   </div>
+                  <p className="text-[11px] text-fg-muted">{language === 'en' ? 'Auto: Boof dances when music or video audio is playing on your phone.' : 'Auto: Boof baila cuando suena música o un vídeo en tu móvil.'}</p>
                 </div>
               )}
 

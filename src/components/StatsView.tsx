@@ -64,9 +64,9 @@ interface StatsViewProps {
   canLaunchBugHockey?: boolean;
 }
 
-type StatsChartMode = 'steps' | 'muscles' | 'xp' | 'trend';
+type StatsChartMode = 'steps' | 'activity' | 'muscles' | 'xp' | 'trend';
 
-const CHART_MODES: readonly StatsChartMode[] = ['steps', 'muscles', 'xp', 'trend'];
+const CHART_MODES: readonly StatsChartMode[] = ['steps', 'activity', 'muscles', 'xp', 'trend'];
 const CATEGORIES: RoutineCategory[] = ['Fuerza', 'Híbrida', 'Cardio'];
 
 export const StatsView: React.FC<StatsViewProps> = React.memo(({
@@ -166,7 +166,11 @@ export const StatsView: React.FC<StatsViewProps> = React.memo(({
         dateIso: dayInfo.dateIso,
         shortLabel: dayInfo.shortLabel,
         fullLabel: `${dayInfo.dayName} ${dayInfo.dayOfMonth} ${dayInfo.monthShort}`,
-        steps: record.steps,
+        steps: record.health?.metrics['StepsRecord.COUNT_TOTAL']?.value ?? record.steps,
+        distanceKm: record.health?.metrics['DistanceRecord.DISTANCE_TOTAL']?.value !== undefined
+          ? record.health.metrics['DistanceRecord.DISTANCE_TOTAL'].value / 1000 : null,
+        activeCalories: record.health?.metrics['ActiveCaloriesBurnedRecord.ACTIVE_CALORIES_TOTAL']?.value ?? null,
+        activeMinutes: record.health?.metrics['ExerciseSessionRecord.EXERCISE_DURATION_TOTAL']?.value ?? null,
         xpEarned: dailyXp,
         workoutsCount: record.completedWorkouts.length,
       };
@@ -433,6 +437,7 @@ export const StatsView: React.FC<StatsViewProps> = React.memo(({
     trend28DaysData[selectedTrendIdx] || trend28DaysData[trend28DaysData.length - 1];
 
   const maxStepsValue = Math.max(...weeklyDaysData.map((d) => d.steps), stepGoal, 1_000);
+  const maxActivityCalories = Math.max(1, ...weeklyDaysData.map(d => d.activeCalories ?? 0));
   const maxMuscleCount = Math.max(...muscleFrequencyData.map((m) => m.count), 4);
   const maxDailyXpValue = Math.max(...weeklyDaysData.map((d) => d.xpEarned), 100);
 
@@ -443,19 +448,21 @@ export const StatsView: React.FC<StatsViewProps> = React.memo(({
   const chartTitle =
     activeChartMode === 'steps'
       ? t.stats_chart_steps_title
+      : activeChartMode === 'activity'
+      ? (language === 'en' ? 'Weekly activity' : 'Actividad semanal')
       : activeChartMode === 'muscles'
       ? t.stats_chart_muscles_title
       : activeChartMode === 'xp'
       ? t.stats_chart_xp_title
       : t.stats_chart_trend_title;
 
-  const focusedStepsKm = (focusedDay.steps * KM_PER_STEP).toLocaleString(locale, {
+  const focusedStepsKm = (focusedDay.distanceKm ?? focusedDay.steps * KM_PER_STEP).toLocaleString(locale, {
     minimumFractionDigits: 1,
     maximumFractionDigits: 1,
   });
 
   const activeHeadline =
-    activeChartMode === 'steps' || activeChartMode === 'xp'
+    activeChartMode === 'steps' || activeChartMode === 'activity' || activeChartMode === 'xp'
       ? focusedDay.fullLabel
       : activeChartMode === 'muscles'
       ? focusedMuscle.label
@@ -464,6 +471,8 @@ export const StatsView: React.FC<StatsViewProps> = React.memo(({
   const activeValueReadout =
     activeChartMode === 'steps'
       ? `${focusedDay.steps.toLocaleString(locale)} ${t.stats_steps_unit_lower} · ${focusedStepsKm} ${t.steps_km_unit}`
+      : activeChartMode === 'activity'
+      ? `${focusedDay.activeCalories === null ? '—' : Math.round(focusedDay.activeCalories).toLocaleString(locale)} kcal${focusedDay.activeMinutes === null ? '' : ` · ${Math.round(focusedDay.activeMinutes).toLocaleString(locale)} min`}`
       : activeChartMode === 'muscles'
       ? totalMuscleHits28d > 0
         ? `${focusedMuscle.count} ${t.stats_sessions_short} · ${focusedMuscle.sharePct}%`
@@ -664,6 +673,10 @@ export const StatsView: React.FC<StatsViewProps> = React.memo(({
           </div>
         </div>
 
+        {activeChartMode === 'activity' && <p className="font-mono text-[10px] text-fg-muted uppercase tracking-wide">
+          {language === 'en' ? 'Active calories · shared health data' : 'Calorías activas · datos de salud compartidos'}
+        </p>}
+
         {/* GRÁFICA 1: PASOS SEMANALES */}
         {activeChartMode === 'steps' && (
           <svg
@@ -724,6 +737,96 @@ export const StatsView: React.FC<StatsViewProps> = React.memo(({
                   role="button"
                   tabIndex={0}
                   aria-label={`${dayItem.fullLabel}: ${dayItem.steps.toLocaleString(locale)} ${t.stats_steps_unit_lower}`}
+                  onClick={() => setSelectedWeekdayIdx(idx)}
+                  onKeyDown={(e) => {
+                    if (e.key === 'Enter' || e.key === ' ') {
+                      e.preventDefault();
+                      setSelectedWeekdayIdx(idx);
+                    }
+                  }}
+                  className="cursor-pointer focus:outline-none"
+                >
+                  <rect x={idx * 64 + 4} y={6} width={56} height={154} fill="transparent" />
+                  <rect
+                    x={xCenter - barWidth / 2}
+                    y={yTop}
+                    width={barWidth}
+                    height={barHeight}
+                    rx={1.5}
+                    fill={
+                      isSelected
+                        ? 'var(--app-accent-fill)'
+                        : value > 0
+                        ? 'var(--app-border-strong)'
+                        : 'var(--app-elevated)'
+                    }
+                    className="transition-opacity duration-150 hover:opacity-85"
+                  />
+                  {reachedGoal && !isSelected && (
+                    <rect
+                      x={xCenter - barWidth / 2}
+                      y={yTop}
+                      width={barWidth}
+                      height={3}
+                      rx={1}
+                      fill="var(--app-accent-fill)"
+                    />
+                  )}
+                  <text
+                    x={xCenter}
+                    y={150}
+                    textAnchor="middle"
+                    fill="currentColor"
+                    className={`text-[11px] font-mono uppercase ${
+                      isSelected ? 'text-fg font-bold' : 'text-fg-muted'
+                    }`}
+                  >
+                    {dayItem.shortLabel}
+                  </text>
+                </g>
+              );
+            })}
+          </svg>
+        )}
+
+        {/* ACTIVIDAD SEMANAL: MISMA GRÁFICA COMPACTA */}
+        {activeChartMode === 'activity' && (
+          <svg
+            viewBox="0 0 448 164"
+            className="w-full h-40 overflow-visible"
+            role="img"
+            aria-label={language === 'en' ? 'Weekly activity' : 'Actividad semanal'}
+          >
+            {[28, 78, 128].map((yLine, lineIdx) => (
+              <line
+                key={yLine}
+                x1={0}
+                x2={448}
+                y1={yLine}
+                y2={yLine}
+                stroke="var(--app-border-strong)"
+                strokeOpacity={lineIdx === 2 ? 0.75 : 0.35}
+                strokeDasharray={lineIdx === 2 ? undefined : '2 4'}
+              />
+            ))}
+
+            {weeklyDaysData.map((dayItem, idx) => {
+              const isSelected = idx === selectedWeekdayIdx;
+              const value = dayItem.activeCalories ?? 0;
+              const maxBarHeight = 112;
+              const barHeight =
+                value === 0 ? 3 : Math.max(8, (value / maxActivityCalories) * maxBarHeight);
+              const xCenter = idx * 64 + 32;
+              const barWidth = 22;
+              const yTop = 128 - barHeight;
+              const reachedGoal = false;
+
+              return (
+                <g
+                  key={dayItem.dateIso}
+                  role="button"
+                  tabIndex={0}
+                  aria-label={`${dayItem.fullLabel}: ${dayItem.activeCalories === null ? (language === 'en' ? 'No data' : 'Sin datos') : dayItem.activeCalories.toLocaleString(locale) + ' kcal'}`}
                   onClick={() => setSelectedWeekdayIdx(idx)}
                   onKeyDown={(e) => {
                     if (e.key === 'Enter' || e.key === ' ') {

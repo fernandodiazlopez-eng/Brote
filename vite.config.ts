@@ -6,10 +6,11 @@ import {VitePWA} from 'vite-plugin-pwa';
 
 export default defineConfig(() => {
   return {
+    base: process.env.UPGRADE_ANDROID === '1' ? '/assets/dist/' : '/',
     plugins: [
       react(),
       tailwindcss(),
-      VitePWA({
+      ...(process.env.UPGRADE_ANDROID === '1' ? [] : [VitePWA({
         registerType: 'autoUpdate',
         includeAssets: [
           'icon.svg',
@@ -96,10 +97,11 @@ export default defineConfig(() => {
           type: 'module',
           resolveTempFolder: () => path.resolve(__dirname, 'node_modules/.vite-pwa-dev'),
         },
-      }),
+      })]),
     ],
     resolve: {
       alias: {
+        ...(process.env.UPGRADE_ANDROID === '1' ? { 'virtual:pwa-register': path.resolve(__dirname, 'src/utils/nativePwaStub.ts') } : {}),
         '@': path.resolve(__dirname, '.'),
       },
     },

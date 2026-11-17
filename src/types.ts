@@ -100,7 +100,12 @@ export interface CompletedWorkout {
   completionRatio?: number;
 }
 
+export interface HealthMetric {
+  value: number; unit: string; label: string; group: string; measuredAt?: string;
+}
+export interface HealthDayRecord { metrics: Record<string, HealthMetric>; syncedAt: string; }
 export interface DailyActivityRecord {
+  health?: HealthDayRecord;
   plannedRoutineIds: string[];
   completedWorkouts: CompletedWorkout[];
   steps: number;
@@ -137,9 +142,11 @@ export interface RgbColor {
   b: number;
 }
 
-export type BugMusicMode = 'on' | 'off';
+export type BugMusicMode = 'auto' | 'on' | 'off';
 
 export interface AppPersistentState {
+  healthMusicV2?: boolean;
+  healthStepsLinked?: boolean;
   firstOpenDateIso: string;
   lastProcessedDateIso: string;
   settledTotalXp: number;

@@ -1,3 +1,5 @@
+import { requestNativePermission } from './nativePermissions';
+import { getAndroidBridge, readAndroidHealth } from './androidBridge';
 /**
  * Gestión del permiso de Actividad Física / Sensores de Movimiento del móvil
  * para el podómetro automático (sin importación manual de archivos):
@@ -96,6 +98,13 @@ export function getNativePedometerBridge(): NativePedometerBridge | null {
  * usando el plugin de Capacitor @capawesome/capacitor-health-connect.
  */
 export async function syncNativeHealthConnect(): Promise<HealthSummaryData | null> {
+  if (getAndroidBridge()) {
+    getAndroidBridge()!.requestHealthSync();
+    const data = readAndroidHealth();
+    return data ? { stepsToday: data.steps ?? 0, caloriesBurnedTodayKcal: data.history?.find(d => d.dateIso === data.dateIso)?.metrics['TotalCaloriesBurnedRecord.ENERGY_TOTAL']?.value ?? 0,
+      distanceTodayKm: (data.history?.find(d => d.dateIso === data.dateIso)?.metrics['DistanceRecord.DISTANCE_TOTAL']?.value ?? 0) / 1000, isAvailable: data.isHealthConnectAvailable,
+      hasPermissions: data.hasPermissions } : null;
+  }
   if (typeof window === 'undefined') return null;
 
   const win = window as unknown as {
@@ -192,7 +201,7 @@ export function getAccelerometerCtor(): W3CMotionSensorConstructor | null {
 export function isMotionSensorSupported(): boolean {
   if (typeof window === 'undefined') return false;
   return Boolean(
-    getNativePedometerBridge() ||
+    getAndroidBridge() || getNativePedometerBridge() ||
       getLinearAccelerationSensorCtor() ||
       getAccelerometerCtor() ||
       'DeviceMotionEvent' in window
@@ -212,6 +221,7 @@ export function needsExplicitMotionPermission(): boolean {
 export async function requestMotionSensorPermission(): Promise<
   'granted' | 'denied' | 'unsupported'
 > {
+  if (getAndroidBridge()) return requestNativePermission('health');
   if (!isMotionSensorSupported()) return 'unsupported';
 
   // 1) Si existe @capgo/capacitor-pedometer en entorno nativo

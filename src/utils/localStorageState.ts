@@ -1,3 +1,4 @@
+import { sanitizeHealthDay } from './healthData';
 /**
  * Gestión de persistencia en localStorage, aplicación del tema visual Nothing/Cyberpunk
  * y reconciliación diaria al cambiar de fecha en el calendario real.
@@ -382,7 +383,8 @@ function sanitizeBugSelectedHat(raw: unknown): BugHatId | undefined {
 
 function sanitizeBugMusicMode(raw: unknown): BugMusicMode | undefined {
   if (raw === 'on') return 'on';
-  if (raw === 'off' || raw === 'auto') return 'off';
+  if (raw === 'auto') return 'auto';
+  if (raw === 'off') return 'off';
   return undefined;
 }
 
@@ -412,6 +414,9 @@ function sanitizeBugHatColors(
 
 export function createInitialAppState(todayIso: string): AppPersistentState {
   return {
+    healthMusicV2: true,
+    healthStepsLinked: false,
+    bugMusicMode: 'auto',
     firstOpenDateIso: todayIso,
     lastProcessedDateIso: todayIso,
     settledTotalXp: 0,
@@ -666,11 +671,13 @@ function sanitizeDaysByIso(rawDays: unknown): Record<string, DailyActivityRecord
         ? Math.min(200_000, Math.round(rec.steps))
         : 0;
 
-    if (plannedRoutineIds.length > 0 || completedWorkouts.length > 0 || steps > 0) {
+    const health = sanitizeHealthDay(rec.health);
+    if (plannedRoutineIds.length > 0 || completedWorkouts.length > 0 || steps > 0 || health) {
       result[iso] = {
         plannedRoutineIds,
         completedWorkouts,
         steps,
+        ...(health ? { health } : {}),
       };
     }
   }
@@ -840,7 +847,7 @@ export function hydrateSanitizedAppState(
       ? 'none'
       : undefined;
   const sanitizedHatColors = sanitizeBugHatColors(parsed.bugHatColors);
-  const sanitizedMusicMode = sanitizeBugMusicMode(parsed.bugMusicMode);
+  const sanitizedMusicMode = parsed.healthMusicV2 ? (sanitizeBugMusicMode(parsed.bugMusicMode) ?? 'auto') : parsed.bugMusicMode === 'on' ? 'on' : 'auto';
 
   const hydrated: AppPersistentState = {
     ...createInitialAppState(todayIso),
@@ -892,6 +899,8 @@ export function hydrateSanitizedAppState(
     routines: sanitizedRoutines,
     trashedRoutines: sanitizedTrashedRoutines,
     daysByIso: sanitizedDaysByIso,
+    healthMusicV2: true,
+    healthStepsLinked: Boolean(parsed.healthStepsLinked),
     dismissedRepeatWeeks: sanitizeDismissedWeeks(parsed.dismissedRepeatWeeks, todayIso),
     unlockedTrophies: sanitizeUnlockedTrophies(parsed.unlockedTrophies, todayIso),
     scheduleChangesByDateIso: sanitizeScheduleChanges(parsed.scheduleChangesByDateIso, todayIso),

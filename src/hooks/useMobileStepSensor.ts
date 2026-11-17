@@ -1,3 +1,4 @@
+import { getAndroidBridge, readAndroidHealth } from '../utils/androidBridge';
 /**
  * Podómetro automático con sensores físicos del dispositivo:
  * - Si existe puente nativo de podómetro de hardware (`StepCounter` / `ACTIVITY_RECOGNITION` / `CMPedometer`),
@@ -59,6 +60,25 @@ export function useMobileStepSensor({
     if (!enabled || !isSupported || typeof window === 'undefined') {
       setIsReceivingMotion(false);
       return;
+    }
+
+    if (getAndroidBridge()) {
+      const sync = () => {
+        const data = readAndroidHealth();
+        if (!data?.hasPermissions || typeof data.steps !== 'number') { setIsReceivingMotion(false); return; }
+        setIsReceivingMotion(true);
+        totalSyncCallbackRef.current?.(Math.max(0, Math.round(data.steps)));
+      };
+      const refresh = () => getAndroidBridge()!.requestHealthSync();
+      window.addEventListener('nativeHealthUpdate', sync);
+      window.addEventListener('focus', refresh);
+      const interval = setInterval(refresh, 15000);
+      sync(); refresh();
+      return () => {
+        clearInterval(interval);
+        window.removeEventListener('nativeHealthUpdate', sync);
+        window.removeEventListener('focus', refresh);
+      };
     }
 
     let disposed = false;

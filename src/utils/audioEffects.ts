@@ -1,3 +1,5 @@
+import { requestNativePermission } from './nativePermissions';
+import { getAndroidBridge } from './androidBridge';
 /**
  * Motor de audio de Upgrade con alarma real en segundo plano y pantalla bloqueada:
  * - Al iniciar la cuenta atrás (dentro del toque directo del usuario), genera en < 2 ms una pista WAV
@@ -314,11 +316,12 @@ function postMessageToServiceWorker(payload: Record<string, unknown>): void {
 }
 
 export function isNotificationSupported(): boolean {
-  return typeof window !== 'undefined' && typeof Notification !== 'undefined';
+  return Boolean(getAndroidBridge()) || (typeof window !== 'undefined' && typeof Notification !== 'undefined');
 }
 
 export function getNotificationPermissionState(): NotificationPermission | 'unsupported' {
   if (!isNotificationSupported()) return 'unsupported';
+  if (getAndroidBridge()) return getAndroidBridge()!.timerNotificationsGranted() ? 'granted' : 'default';
   return Notification.permission;
 }
 
@@ -329,6 +332,7 @@ export function getNotificationPermissionState(): NotificationPermission | 'unsu
 export async function requestTimerNotificationPermission(): Promise<
   NotificationPermission | 'unsupported'
 > {
+  if (getAndroidBridge()) return requestNativePermission('notifications');
   if (!isNotificationSupported()) return 'unsupported';
   try {
     if (Notification.permission === 'granted') return 'granted';
@@ -357,6 +361,11 @@ export function armCountdownBackgroundAudio(
   copy?: AlarmNotificationCopy,
   notificationsEnabled = true
 ): void {
+  const native = getAndroidBridge();
+  if (native) {
+    native.startTimer(Math.max(1, Math.ceil(durationMs / 1000)), routineTitle || 'Descanso');
+    return;
+  }
   stopCountdownTrackAudio();
   cancelScheduledSuspend();
   isCountdownArmed = true;
@@ -449,6 +458,7 @@ export function armCountdownBackgroundAudio(
 
 /** Cancela cualquier alarma pre-programada al pausar, reiniciar o editar el temporizador. */
 export function disarmCountdownBackgroundAudio(): void {
+  getAndroidBridge()?.stopTimer();
   isCountdownArmed = false;
   stopCountdownTrackAudio();
   postMessageToServiceWorker({ type: 'CANCEL_TIMER_ALARM' });
@@ -461,6 +471,7 @@ export function disarmCountdownBackgroundAudio(): void {
 
 /** Compatibilidad directa para desbloquear el contexto sin pedir permisos invasivos. */
 export function prepareCountdownAudio(): void {
+  if (getAndroidBridge()) return;
   configureAudioSessionMode('playback');
   try {
     const ctx = getOrCreateAudioContext();
@@ -1211,6 +1222,7 @@ export function startTimerAlarm(
   copy?: AlarmNotificationCopy,
   notificationsEnabled = true
 ): void {
+  if (getAndroidBridge()) return; // Android owns completion and sound; the web only updates its UI.
   if (alarmLoopIntervalId !== null && typeof window !== 'undefined') {
     window.clearInterval(alarmLoopIntervalId);
     alarmLoopIntervalId = null;
@@ -1276,6 +1288,7 @@ export function startTimerAlarm(
 }
 
 export function stopTimerAlarm(): void {
+  getAndroidBridge()?.stopTimer();
   stopPrivateTimerAlarm();
   isCountdownArmed = false;
   stopCountdownTrackAudio();

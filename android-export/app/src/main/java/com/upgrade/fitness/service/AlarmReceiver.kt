@@ -13,6 +13,6 @@ class AlarmReceiver : BroadcastReceiver() {
         val serviceIntent = Intent(context, TimerForegroundService::class.java).apply {
             action = TimerForegroundService.ACTION_ALARM_TRIGGERED
         }
-        context.startService(serviceIntent)
+        androidx.core.content.ContextCompat.startForegroundService(context, serviceIntent)
     }
 }

@@ -1,3 +1,6 @@
+import { mergeHealthHistory } from './utils/healthData';
+import { readAndroidHealth } from './utils/androidBridge';
+import { getAndroidBridge } from './utils/androidBridge';
 /**
  * @license
  * SPDX-License-Identifier: Apache-2.0
@@ -331,7 +334,7 @@ export default function App() {
   }, []);
 
   const bugMusicMode: BugMusicMode =
-    appState.bugMusicMode === 'on' || isNativeMusicPlaying ? 'on' : 'off';
+    appState.bugMusicMode === 'on' || (appState.bugMusicMode !== 'off' && isNativeMusicPlaying) ? 'on' : 'off';
 
   const bugUnlockedHats = useMemo<BugWearableHatId[]>(() => {
     const unlocked = new Set<BugWearableHatId>(appState.bugUnlockedHats ?? []);
@@ -1075,11 +1078,35 @@ export default function App() {
     return extractMuscleGroupsFromExercises(completedExercises) ?? [];
   }, [activeSessionRoutine, checkedExercises]);
 
+  useEffect(() => {
+    const native = getAndroidBridge();
+    if (!native) return;
+    const finish = () => {
+      setCountdownEndMs(null); setCountdownRemMs(0); setIsAlarmRinging(true);
+    };
+    const sync = () => {
+      const state = JSON.parse(native.getTimerState());
+      if (state.ringing) finish();
+      else if (state.running && state.endEpochMs > Date.now()) {
+        setCountdownEndMs(state.endEpochMs); setIsAlarmRinging(false);
+      } else if (!state.running) {
+        setIsAlarmRinging(false);
+        setCountdownEndMs(null);
+      }
+    };
+    const win = window as unknown as { onNativeTimerFinished?: () => void };
+    win.onNativeTimerFinished = finish;
+    window.addEventListener('focus', sync);
+    window.addEventListener('nativeTimerState', sync);
+    sync();
+    return () => { delete win.onNativeTimerFinished; window.removeEventListener('focus', sync); window.removeEventListener('nativeTimerState', sync); };
+  }, []);
+
   const didTriggerHydratedAlarmRef = useRef(false);
   useEffect(() => {
     if (didTriggerHydratedAlarmRef.current) return;
     didTriggerHydratedAlarmRef.current = true;
-    if (initialSession.shouldRingAlarmOnMount) {
+    if (initialSession.shouldRingAlarmOnMount && !getAndroidBridge()) {
       startTimerAlarm(
         activeSessionRoutine?.title,
         alarmCopyRef.current,
@@ -2203,6 +2230,7 @@ export default function App() {
   const handleExportBackup = useCallback(() => {
     try {
       const jsonContent = serializeAppStateBackup(latestAppStateRef.current);
+      if (getAndroidBridge()) { getAndroidBridge()!.saveBackup(jsonContent); return; }
       const blob = new Blob([jsonContent], { type: 'application/json;charset=utf-8' });
       const url = URL.createObjectURL(blob);
       const anchor = document.createElement('a');
@@ -2558,11 +2586,11 @@ export default function App() {
 
   const handleSyncHardwareTotalSteps = useCallback((hardwareTodaySteps: number) => {
     const safeHwSteps = Math.max(0, Math.min(200_000, Math.round(hardwareTodaySteps)));
-    if (safeHwSteps <= 0) return;
+
     const realToday = getTodayDateIso();
     setAppState((prev) => {
       const existing = getDailyRecord(prev.daysByIso, realToday);
-      const nextSteps = Math.max(existing.steps, safeHwSteps);
+      const nextSteps = getAndroidBridge() ? safeHwSteps : Math.max(existing.steps, safeHwSteps);
       if (nextSteps === existing.steps) return prev;
       return {
         ...prev,
@@ -2575,6 +2603,28 @@ export default function App() {
         },
       };
     });
+  }, []);
+
+  useEffect(() => {
+    const native = getAndroidBridge();
+    if (!native) return;
+    const sync = () => {
+      const data = readAndroidHealth();
+      if (!data?.hasPermissions || !Array.isArray(data.history)) return;
+      setAppState(prev => ({ ...prev, daysByIso: mergeHealthHistory(prev.daysByIso, data.history, data.syncedAt,
+        Boolean(prev.motionStepsEnabled) || (!prev.healthStepsLinked && data.grantedMetrics.includes('StepsRecord'))),
+        healthStepsLinked: prev.healthStepsLinked || data.grantedMetrics.includes('StepsRecord'),
+        motionStepsEnabled: prev.motionStepsEnabled || (!prev.healthStepsLinked && data.grantedMetrics.includes('StepsRecord')) }));
+    };
+    const refresh = () => native.requestHealthSync();
+    window.addEventListener('nativeHealthUpdate', sync);
+    window.addEventListener('focus', refresh);
+    const visibility = () => { if (document.visibilityState === 'visible') refresh(); };
+    document.addEventListener('visibilitychange', visibility);
+    const timer = setInterval(refresh, 15000);
+    sync(); refresh();
+    return () => { clearInterval(timer); window.removeEventListener('nativeHealthUpdate', sync);
+      window.removeEventListener('focus', refresh); document.removeEventListener('visibilitychange', visibility); };
   }, []);
 
   const mobileStepSensor = useMobileStepSensor({
@@ -2652,6 +2702,7 @@ export default function App() {
       ...prev,
       hasPromptedDevicePermissions: true,
       motionStepsEnabled: enabled,
+      healthStepsLinked: true,
     }));
   }, []);
 
@@ -2912,7 +2963,7 @@ export default function App() {
               onChangeMuteBugText={handleChangeMuteBugText}
               muteBugBounceSound={Boolean(appState.muteBugBounceSound)}
               onChangeMuteBugBounceSound={handleChangeMuteBugBounceSound}
-              bugMusicMode={bugMusicMode}
+              bugMusicMode={appState.bugMusicMode ?? 'auto'}
               onChangeBugMusicMode={handleChangeBugMusicMode}
               bugSelectedHat={appState.bugSelectedHat ?? 'none'}
               onChangeBugSelectedHat={handleChangeBugSelectedHat}
