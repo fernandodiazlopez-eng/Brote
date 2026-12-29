@@ -24,6 +24,7 @@ import {
   User,
 } from 'lucide-react';
 import { registerSW } from 'virtual:pwa-register';
+import { WorkoutReminder } from './components/WorkoutReminder';
 import {
   BugGlobalMood,
   BugReactionContext,
@@ -116,6 +117,7 @@ import {
 import {
   categorySupportsMuscles,
   extractMuscleGroupsFromExercises,
+  parseWorkoutLocalTimestampMs,
 } from './utils/muscleRecovery';
 
 const EMPTY_CUSTOM_MAP: Partial<Record<UiTextKey, string>> = {};
@@ -1159,6 +1161,29 @@ export default function App() {
     }, 150);
     return () => window.clearTimeout(timer);
   }, [appState]);
+
+  const { lastWorkoutMs, reminderDates } = useMemo(() => {
+    const now = Date.now();
+    const availableRoutines = new Set(appState.routines.map((routine) => routine.id));
+    const plannedDates = [];
+    let lastWorkoutMs = 0;
+    for (const [dateIso, day] of Object.entries(appState.daysByIso)) {
+      if (dateIso >= todayIso && day.plannedRoutineIds.some((id) =>
+        availableRoutines.has(id) && !day.completedWorkouts.some((workout) => workout.routineId === id)
+      )) {
+        plannedDates.push(dateIso);
+      }
+      for (const workout of day.completedWorkouts) {
+        const workoutMs = parseWorkoutLocalTimestampMs(dateIso, workout.timeLabel);
+        if (workoutMs <= now && workoutMs > lastWorkoutMs) lastWorkoutMs = workoutMs;
+      }
+    }
+    return { lastWorkoutMs, reminderDates: plannedDates.sort().join(',') };
+  }, [appState.daysByIso, appState.routines, todayIso]);
+
+  useEffect(() => {
+    getAndroidBridge()?.syncRoutineReminders?.(lastWorkoutMs, reminderDates, appState.language);
+  }, [lastWorkoutMs, reminderDates, appState.language]);
 
   useEffect(() => {
     const timer = window.setTimeout(() => {
@@ -2876,6 +2901,9 @@ export default function App() {
         )}
 
         <main className="flex-1 w-full max-w-5xl mx-auto px-4 sm:px-6 safe-top-main pb-8">
+          {!getAndroidBridge() && (
+            <WorkoutReminder workoutMs={lastWorkoutMs} language={appState.language} />
+          )}
           {activeTab === AppTab.TRAINING && (
             <TrainingView
               xpFormulas={appState.xpFormulas}

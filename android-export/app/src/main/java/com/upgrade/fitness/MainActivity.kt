@@ -68,6 +68,7 @@ import kotlin.math.sin
 import com.upgrade.fitness.audio.AudioRouter
 import com.upgrade.fitness.audio.MusicPlaybackDetector
 import com.upgrade.fitness.health.HealthConnectManager
+import com.upgrade.fitness.service.RoutineReminder
 import com.upgrade.fitness.service.TimerForegroundService
 import androidx.webkit.WebViewAssetLoader
 import android.webkit.WebResourceResponse
@@ -298,6 +299,13 @@ class MainActivity : AppCompatActivity() {
     }
 
     inner class AndroidNativeBridge {
+
+        @JavascriptInterface
+        fun syncRoutineReminders(lastWorkoutMs: Long, plannedDates: String, language: String) {
+            runOnUiThread {
+                RoutineReminder.sync(applicationContext, lastWorkoutMs, plannedDates, language)
+            }
+        }
 
         @JavascriptInterface
         fun startTimer(seconds: Long, label: String) {

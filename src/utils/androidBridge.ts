@@ -13,6 +13,7 @@ export interface UpgradeAndroidBridge {
   getTimerState(): string;
   requestTimerPermissions(): void;
   timerNotificationsGranted(): boolean;
+  syncRoutineReminders?(lastWorkoutMs: number, plannedDates: string, language: string): void;
   exactAlarmsAllowed(): boolean;
   openExactAlarmSettings(): void;
   openHealthSettings(): void;

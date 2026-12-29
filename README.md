@@ -2,7 +2,7 @@
 
 Upgrade Fitness es una app para registrar entrenamientos de fuerza y seguir tu progreso. Permite crear rutinas, anotar series y repeticiones, usar un temporizador de descanso y consultar la actividad semanal. La lectura de Health Connect es opcional.
 
-**Android 9 o posterior · Versión 1.1.1**
+**Android 9 o posterior · Versión 1.1.3**
 
 [Compilar la APK](#compilar-la-apk) · [Cambios y permisos](ANDROID.md) · [Reportar un fallo](https://github.com/fernandodiazlopez-eng/Brote/issues/new)
 
@@ -20,7 +20,9 @@ cd android-export
 
 Ejecuta `gradlew.bat :app:assembleDebug` en Windows o `./gradlew :app:assembleDebug` en macOS y Linux. La APK de pruebas queda en `android-export/app/build/outputs/apk/debug/app-debug.apk`.
 
-Consulta [ANDROID.md](ANDROID.md) para ver los cambios de la 1.1.1 y cómo funcionan los permisos.
+Los avisos de inactividad empiezan al superar cuatro días desde la última rutina. Se repiten cada 24 horas, cada 12 tras una semana y cada 8 tras dos semanas hasta que registres otra rutina. Android programa avisos del sistema. La versión web muestra el recordatorio dentro de Upgrade mientras está abierto.
+
+Consulta [ANDROID.md](ANDROID.md) para ver cómo funcionan los permisos.
 
 ## Capturas
 

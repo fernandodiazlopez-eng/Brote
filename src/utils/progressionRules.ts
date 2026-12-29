@@ -15,7 +15,6 @@ import { evaluateXpFormula } from './xpFormulaParser';
 export const MAX_LEVEL = 100;
 export const MAX_TOTAL_XP = 100_000;
 export const MAX_LEVEL_DROP = 15;
-export const SIGNIFICANT_DAILY_STEPS = 3_000;
 export const KM_PER_STEP = 0.00076;
 
 export const DEFAULT_XP_FORMULAS: XpFormulas = {
@@ -282,10 +281,6 @@ export function calculateDailyTotalXp(
 }
 
 // --- 2. Descanso, Inactividad y Memoria Muscular ---
-
-export function hasMinimumDailyActivity(workoutsCount: number, steps: number): boolean {
-  return workoutsCount > 0 || steps > SIGNIFICANT_DAILY_STEPS;
-}
 
 /**
  * Días 1-4 sin actividad: 0 XP de pérdida (descanso saludable).

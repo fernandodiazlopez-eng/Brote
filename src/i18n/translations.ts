@@ -192,7 +192,7 @@ export const DEFAULT_ES_TEXTS = {
   info_p2:
     'Al principio notarás que pasas de nivel muy rápido con poco esfuerzo. Los primeros niveles requieren muy pocos puntos para simular esa mejora inicial que todos tenemos al empezar a entrenar. Sin embargo a medida que te acercas a los niveles más altos te costará mucho más subir. Pasar del nivel noventa al cien requiere semanas de dedicación constante. Esto refleja lo difícil que es mejorar cuando ya tienes una excelente condición física.',
   info_p3:
-    'El descanso también es parte del entrenamiento. Si decides parar entre uno y cuatro días no perderás absolutamente ningún punto. Tu cuerpo necesita ese tiempo libre para recuperarse y hacerse más fuerte. Pero si pasas cinco días seguidos sin hacer nada empezarás a perder puntos poco a poco. Esto simula la pérdida real de tu capacidad cardiovascular al dejar de moverte. Si llegas a los quince días de inactividad esa pérdida se acelera un poco más hasta que vuelvas a registrar actividad.',
+    'Los primeros cuatro días seguidos sin registrar una rutina son de descanso. Del día 5 al 14 se descuentan 100 XP al cerrar el día. A partir del día 15 se descuentan 250 XP al día. Los pasos siguen sumando XP y solo registrar una rutina reinicia la cuenta.',
   info_p4:
     'Aun así nunca perderás todo tu progreso. El sistema tiene una función de memoria muscular que te protege. Esto impide que caigas más de quince niveles por debajo del máximo que hayas logrado alcanzar en el pasado. Da igual si te lesionas o te vas de vacaciones sin hacer nada de deporte. Cuando decidas volver a entrenar te será mucho más rápido recuperar tu nivel que cuando empezaste desde cero por primera vez.',
 
@@ -544,7 +544,7 @@ export const DEFAULT_EN_TEXTS: UiTextsMap = {
   info_p2:
     'At first, you will notice that you level up very quickly with modest effort. Early levels require very few points to mirror the rapid initial progress everyone experiences when starting to train. However, as you approach higher levels, advancing becomes much more demanding. Moving from level ninety to one hundred takes weeks of steady dedication, reflecting how challenging it is to improve once you are already in peak physical shape.',
   info_p3:
-    'Rest is also part of training. Taking between one and four days off costs you zero points—your body needs that recovery time to grow stronger. However, after five consecutive days of inactivity, you will gradually begin losing points to simulate real cardiovascular detraining. Reaching fifteen inactive days accelerates that loss slightly until you log activity again.',
+    'The first four consecutive days without a logged workout are rest days. From day 5 to day 14, you lose 100 XP at the end of each day. From day 15 onward, you lose 250 XP per day. Steps still earn XP, and logging a workout resets the count.',
   info_p4:
     'Even so, you will never lose all your progress. A built-in muscle memory floor protects you from dropping more than fifteen levels below the highest level you have ever achieved. Whether you get injured or take a long vacation without exercising, returning to training will let you regain your peak level much faster than when you started from scratch.',
 

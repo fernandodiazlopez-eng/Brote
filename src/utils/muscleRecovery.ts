@@ -121,7 +121,7 @@ export interface MuscleRecoveryStatus {
   hoursUntilFresh: number;
 }
 
-function parseWorkoutLocalTimestampMs(dateIso: string, timeLabel: string): number {
+export function parseWorkoutLocalTimestampMs(dateIso: string, timeLabel: string): number {
   const baseDate = parseLocalDateIso(dateIso);
   const parts = timeLabel.split(':');
   const hours = parts.length === 2 ? Number(parts[0]) : 12;

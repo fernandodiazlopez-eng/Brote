@@ -46,7 +46,6 @@ import {
   DEFAULT_XP_FORMULAS,
   getDailyInactivityXpPenalty,
   getMuscleMemoryFloorXp,
-  hasMinimumDailyActivity,
   MAX_LEVEL,
   MAX_TOTAL_XP,
 } from './progressionRules';
@@ -478,10 +477,7 @@ export function reconcileDaysUntilToday(
     peakLevel = Math.max(peakLevel, endOfDayLevel);
     peakContinuousLevel = Math.max(peakContinuousLevel, endOfDayContinuousLevel);
 
-    const workoutsCount = dayRec ? dayRec.completedWorkouts.length : 0;
-    const steps = dayRec ? dayRec.steps : 0;
-
-    if (hasMinimumDailyActivity(workoutsCount, steps)) {
+    if (dayRec?.completedWorkouts.length) {
       inactiveDays = 0;
       totalXp = endOfDayXp;
     } else {
