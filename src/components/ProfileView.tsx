@@ -964,6 +964,7 @@ export const ProfileView: React.FC<ProfileViewProps> = React.memo(({
                               false
                             )
                           }
+                          data-tab-swipe-ignore
                           onPointerMove={handleRowPointerMove}
                           onPointerUp={clearLongPressTimer}
                           onPointerCancel={clearLongPressTimer}
@@ -1041,6 +1042,7 @@ export const ProfileView: React.FC<ProfileViewProps> = React.memo(({
                                 false
                               );
                             }}
+                            data-tab-swipe-ignore
                             onPointerMove={handleRowPointerMove}
                             onPointerUp={clearLongPressTimer}
                             onPointerCancel={clearLongPressTimer}
@@ -1124,6 +1126,7 @@ export const ProfileView: React.FC<ProfileViewProps> = React.memo(({
                                 true
                               )
                             }
+                            data-tab-swipe-ignore
                             onPointerMove={handleRowPointerMove}
                             onPointerUp={clearLongPressTimer}
                             onPointerCancel={clearLongPressTimer}
@@ -1203,6 +1206,7 @@ export const ProfileView: React.FC<ProfileViewProps> = React.memo(({
                               true
                             )
                           }
+                          data-tab-swipe-ignore
                           onPointerMove={handleRowPointerMove}
                           onPointerUp={clearLongPressTimer}
                           onPointerCancel={clearLongPressTimer}

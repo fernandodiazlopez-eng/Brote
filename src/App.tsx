@@ -25,6 +25,7 @@ import {
 } from 'lucide-react';
 import { registerSW } from 'virtual:pwa-register';
 import { WorkoutReminder } from './components/WorkoutReminder';
+import { useTabSwipe } from './hooks/useTabSwipe';
 import {
   BugGlobalMood,
   BugReactionContext,
@@ -2393,6 +2394,7 @@ export default function App() {
     ],
     [uiTexts.nav_training, uiTexts.nav_profile, uiTexts.nav_stats]
   );
+  const tabSwipe = useTabSwipe(bottomNavItems.map((item) => item.id), activeTab, handleSelectTab);
 
   const handleChangeHideBug = useCallback(
     (nextHide: boolean) => {
@@ -2900,7 +2902,8 @@ export default function App() {
           </div>
         )}
 
-        <main className="flex-1 w-full max-w-5xl mx-auto px-4 sm:px-6 safe-top-main pb-8">
+        <main className="flex-1 w-full max-w-5xl mx-auto px-4 sm:px-6 safe-top-main pb-8"
+          style={{ touchAction: 'pan-y pinch-zoom' }} {...tabSwipe}>
           {!getAndroidBridge() && (
             <WorkoutReminder workoutMs={lastWorkoutMs} language={appState.language} />
           )}

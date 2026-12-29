@@ -339,7 +339,7 @@ export const InteractiveColorPicker: React.FC<InteractiveColorPickerProps> = ({
   const draftHexUpper = rgbColorToHex(draftRgb).toUpperCase();
 
   return (
-    <div className="rounded-[4px] bg-canvas border border-subtle p-3 space-y-2.5">
+    <div data-tab-swipe-ignore className="rounded-[4px] bg-canvas border border-subtle p-3 space-y-2.5">
       {/* Cabecera: Comparativa Actual vs Vista previa + Selector HEX/RGB */}
       <div className="flex items-center justify-between gap-2">
         <div className="flex items-center gap-2 min-w-0">

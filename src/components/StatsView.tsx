@@ -605,6 +605,7 @@ export const StatsView: React.FC<StatsViewProps> = React.memo(({
 
       {/* Módulo de gráficas interactivas con selector < > en la esquina superior derecha y gesto táctil horizontal */}
       <section
+        data-tab-swipe-ignore
         onTouchStart={handleChartTouchStart}
         onTouchEnd={handleChartTouchEnd}
         onKeyDown={(e) => {
