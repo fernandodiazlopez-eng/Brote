@@ -19,7 +19,7 @@ interface SwipeStart<T> {
 export function tabAfterSwipe<T>(tabs: readonly T[], activeTab: T, dx: number, dy: number): T | undefined {
   if (Math.abs(dx) < SWIPE_DISTANCE || Math.abs(dx) < Math.abs(dy) * 1.4) return;
   const index = tabs.indexOf(activeTab);
-  if (index >= 0) return tabs[index + Math.sign(dx)];
+  if (index >= 0) return tabs[index - Math.sign(dx)];
 }
 
 export function useTabSwipe<T>(tabs: readonly T[], activeTab: T, selectTab: (tab: T) => void) {

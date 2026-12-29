@@ -122,6 +122,8 @@ import {
 } from './utils/muscleRecovery';
 
 const EMPTY_CUSTOM_MAP: Partial<Record<UiTextKey, string>> = {};
+const UPGRADE_TABS = [AppTab.TRAINING, AppTab.PROFILE, AppTab.STATS] as const;
+const TAB_SLIDE_MS = 160;
 
 function formatCompactClock(totalSeconds: number): string {
   const minutes = Math.floor(totalSeconds / 60);
@@ -150,6 +152,7 @@ export default function App() {
   const initialSession = hydratedSessionRef.current;
 
   const [activeTab, setActiveTab] = useState<AppTab>(initialSession.activeTab);
+  const [tabSlide, setTabSlide] = useState<{ tab: AppTab; offset: number } | null>(null);
   const [manualTutorialOpen, setManualTutorialOpen] = useState<boolean>(false);
   const isTutorialOpen =
     manualTutorialOpen ||
@@ -453,19 +456,28 @@ export default function App() {
 
   const handleSelectTab = useCallback(
     (nextTab: AppTab) => {
-      if (isLevel100FinaleOpen) return;
+      if (isLevel100FinaleOpen || activeTab === nextTab) return;
       if (nextTab !== AppTab.PROFILE) {
         setXpPulseToken(0);
       }
-      setActiveTab((prevTab) => {
-        if (prevTab !== nextTab) {
-          setTabTeleportToken((n) => n + 1);
-        }
-        return nextTab;
-      });
+      if (window.matchMedia('(prefers-reduced-motion: reduce)').matches) {
+        setTabSlide(null);
+      } else {
+        const direction = UPGRADE_TABS.indexOf(nextTab) > UPGRADE_TABS.indexOf(activeTab) ? 1 : -1;
+        setTabSlide({ tab: nextTab, offset: direction * 24 });
+      }
+      setActiveTab(nextTab);
+      setTabTeleportToken((n) => n + 1);
     },
-    [isLevel100FinaleOpen]
+    [activeTab, isLevel100FinaleOpen]
   );
+
+  const incomingSlide = tabSlide?.tab === activeTab ? tabSlide : null;
+  useEffect(() => {
+    if (!tabSlide) return;
+    const timer = window.setTimeout(() => setTabSlide(null), TAB_SLIDE_MS + 40);
+    return () => window.clearTimeout(timer);
+  }, [tabSlide]);
 
   const handleCompleteLevel100Finale = useCallback(() => {
     const realToday = getTodayDateIso();
@@ -2394,7 +2406,7 @@ export default function App() {
     ],
     [uiTexts.nav_training, uiTexts.nav_profile, uiTexts.nav_stats]
   );
-  const tabSwipe = useTabSwipe(bottomNavItems.map((item) => item.id), activeTab, handleSelectTab);
+  const tabSwipe = useTabSwipe(UPGRADE_TABS, activeTab, handleSelectTab);
 
   const handleChangeHideBug = useCallback(
     (nextHide: boolean) => {
@@ -2670,6 +2682,7 @@ export default function App() {
       scrollTopHopToken,
       fastScrollUpToken,
       tabTeleportToken,
+      isTabSliding: incomingSlide !== null,
       muteBounceSound: Boolean(appState.muteBugBounceSound),
       isSleepHours,
       musicMode: bugMusicMode,
@@ -2685,6 +2698,7 @@ export default function App() {
       scrollTopHopToken,
       fastScrollUpToken,
       tabTeleportToken,
+      incomingSlide,
       appState.muteBugBounceSound,
       isSleepHours,
       bugMusicMode,
@@ -2907,6 +2921,19 @@ export default function App() {
           {!getAndroidBridge() && (
             <WorkoutReminder workoutMs={lastWorkoutMs} language={appState.language} />
           )}
+          <div
+            key={activeTab}
+            className={incomingSlide ? 'upgrade-tab-slide-in' : undefined}
+            style={incomingSlide ? {
+              '--tab-slide-from': `${incomingSlide.offset}px`,
+              animationDuration: `${TAB_SLIDE_MS}ms`,
+            } as React.CSSProperties : undefined}
+            onAnimationEnd={(event) => {
+              if (event.target === event.currentTarget && event.animationName === 'upgradeTabSlideIn') {
+                setTabSlide((current) => current === incomingSlide ? null : current);
+              }
+            }}
+          >
           {activeTab === AppTab.TRAINING && (
             <TrainingView
               xpFormulas={appState.xpFormulas}
@@ -3047,6 +3074,7 @@ export default function App() {
               canLaunchBugHockey={isBugHockeyUnlocked}
             />
           )}
+          </div>
         </main>
 
         {/* Barra flotante inferior cuando hay un entrenamiento o descanso corriendo en segundo plano */}

@@ -48,6 +48,7 @@ export interface BugReactionContextValue {
   scrollTopHopToken: number;
   fastScrollUpToken: number;
   tabTeleportToken: number;
+  isTabSliding: boolean;
   muteBounceSound: boolean;
   isSleepHours: boolean;
   musicMode: BugMusicMode;
@@ -64,6 +65,7 @@ export const BugReactionContext = createContext<BugReactionContextValue>({
   scrollTopHopToken: 0,
   fastScrollUpToken: 0,
   tabTeleportToken: 0,
+  isTabSliding: false,
   muteBounceSound: false,
   isSleepHours: false,
   musicMode: 'off',
@@ -620,6 +622,7 @@ export const BugPerch: React.FC<BugPerchProps> = React.memo(({
     scrollTopHopToken,
     fastScrollUpToken,
     tabTeleportToken,
+    isTabSliding,
     muteBounceSound,
     isSleepHours,
     musicMode,
@@ -652,8 +655,9 @@ export const BugPerch: React.FC<BugPerchProps> = React.memo(({
   const nightPhaseRef = useRef<NightSleepPhase>('asleep');
   nightPhaseRef.current = nightPhase;
 
-  const [teleportKey, setTeleportKey] = useState<number>(() => (tabTeleportToken > 0 ? 1 : 0));
-  const [isTeleportingIn, setIsTeleportingIn] = useState<boolean>(() => tabTeleportToken > 0);
+  const [waitingForTabArrival, setWaitingForTabArrival] = useState(() => tabTeleportToken > 0 && isTabSliding);
+  const [teleportKey, setTeleportKey] = useState(() => tabTeleportToken > 0 && !isTabSliding ? 1 : 0);
+  const [isTeleportingIn, setIsTeleportingIn] = useState(() => tabTeleportToken > 0 && !isTabSliding);
 
   // Estados de saltos y despertares reactivos
   const [activeJumpAnim, setActiveJumpAnim] = useState<
@@ -1069,7 +1073,7 @@ export const BugPerch: React.FC<BugPerchProps> = React.memo(({
 
   // Efecto de teletransporte al montar tras cambiar entre Rutinas, Perfil y Estadísticas (sigue dormido si era de noche)
   useEffect(() => {
-    if (tabTeleportToken <= 0) return;
+    if (tabTeleportToken <= 0 || waitingForTabArrival) return;
     emitTeleportParticles();
     teleportInTimerRef.current = window.setTimeout(() => {
       setIsTeleportingIn(false);
@@ -1077,6 +1081,12 @@ export const BugPerch: React.FC<BugPerchProps> = React.memo(({
     }, 360);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
+
+  useEffect(() => {
+    if (!waitingForTabArrival || isTabSliding) return;
+    setWaitingForTabArrival(false);
+    triggerTeleportArrival();
+  }, [waitingForTabArrival, isTabSliding, triggerTeleportArrival]);
 
   // También si cambia de vista permaneciendo el mismo componente montado (sigue dormido)
   useEffect(() => {
@@ -1685,7 +1695,8 @@ export const BugPerch: React.FC<BugPerchProps> = React.memo(({
       <div
         ref={perchButtonRef}
         role="button"
-        tabIndex={0}
+        tabIndex={waitingForTabArrival ? -1 : 0}
+        aria-hidden={waitingForTabArrival || undefined}
         aria-label="Bug"
         onClick={(e) => e.stopPropagation()}
         onContextMenu={(e) => {
@@ -1715,14 +1726,14 @@ export const BugPerch: React.FC<BugPerchProps> = React.memo(({
         } ${
           canLaunchHockey ? 'touch-none' : 'touch-manipulation'
         } leading-none ${
-          hockeyMode === 'flying' || hockeyMode === 'returning' ? 'pointer-events-none' : ''
+          waitingForTabArrival || hockeyMode === 'flying' || hockeyMode === 'returning' ? 'pointer-events-none' : ''
         } ${className}`}
       >
         <svg
           key={`${teleportKey}-${jumpAnimKey}-${isAlarmRinging ? 'alarm' : 'calm'}`}
           viewBox="-12 -16 40 30"
           className={`w-[60px] h-[45px] -mx-[14px] -mt-[17px] block overflow-visible pointer-events-none ${
-            isDetached ? 'opacity-0' : perchedMotionClass
+            isDetached || waitingForTabArrival ? 'opacity-0' : perchedMotionClass
           }`}
           shapeRendering="crispEdges"
         >

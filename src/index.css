@@ -1350,6 +1350,21 @@
   }
 }
 
+.upgrade-tab-slide-in {
+  animation: upgradeTabSlideIn 160ms cubic-bezier(0.2, 0.75, 0.25, 1);
+}
+
+@keyframes upgradeTabSlideIn {
+  from {
+    translate: var(--tab-slide-from) 0;
+    opacity: 0.85;
+  }
+  to {
+    translate: 0 0;
+    opacity: 1;
+  }
+}
+
 .animate-bug-teleport-in {
   transform-origin: center bottom;
   animation: bugTeleportIn 350ms cubic-bezier(0.16, 1, 0.3, 1) forwards;
