@@ -43,12 +43,15 @@ import { calculateRoutineBaseXp } from '../utils/progressionRules';
 import { AnalogRepCounter } from './AnalogRepCounter';
 import { BugGlobalMood, BugPerch } from './BugCompanion';
 import { MuscleGroupSelect } from './MuscleGroupSelect';
+import { NewRoutineDialog } from './NewRoutineDialog';
+import type { RoutineFromCode } from '../utils/routineCode';
 
 interface TrainingViewProps {
   xpFormulas: XpFormulas;
   routines: Routine[];
   trashedRoutines: Routine[];
   activeSessionRoutine: Routine | null;
+  sessionStartedAtMs: number | null;
   sessionFullXp?: number;
   checkedExercises: Record<string, boolean>;
   onToggleExerciseCheck: (exerciseId: string) => void;
@@ -72,6 +75,7 @@ interface TrainingViewProps {
   onExitSession: () => void;
   onCompleteWorkout: () => void;
   onSaveRoutine: (routine: Routine, isNew: boolean) => void;
+  onImportRoutines: (routines: RoutineFromCode[]) => void;
   onMoveRoutineToTrash: (routineId: string) => void;
   onRestoreRoutine: (routineId: string) => void;
   onPermanentDeleteRoutine: (routineId: string) => void;
@@ -156,11 +160,49 @@ function formatMetricNumber(value: number, language: AppLanguage): string {
   return language === 'es' ? raw.replace('.', ',') : raw;
 }
 
+function SessionElapsedTime({ startedAtMs, label }: { startedAtMs: number; label: string }) {
+  const maxSeconds = 999 * 60 + 59;
+  const readElapsed = () => Math.min(maxSeconds, Math.max(0, Math.floor((Date.now() - startedAtMs) / 1000)));
+  const [elapsedSeconds, setElapsedSeconds] = useState(readElapsed);
+
+  useEffect(() => {
+    let timeout: number;
+    const update = () => {
+      const elapsedMs = Math.max(0, Date.now() - startedAtMs);
+      const seconds = Math.min(maxSeconds, Math.floor(elapsedMs / 1000));
+      setElapsedSeconds(seconds);
+      if (seconds < maxSeconds) {
+        timeout = window.setTimeout(update, 1000 - (elapsedMs % 1000));
+      }
+    };
+    const refresh = () => {
+      window.clearTimeout(timeout);
+      update();
+    };
+
+    update();
+    document.addEventListener('visibilitychange', refresh);
+    return () => {
+      window.clearTimeout(timeout);
+      document.removeEventListener('visibilitychange', refresh);
+    };
+  }, [startedAtMs, maxSeconds]);
+
+  const minutes = Math.floor(elapsedSeconds / 60);
+  const seconds = String(elapsedSeconds % 60).padStart(2, '0');
+  return (
+    <span role="timer" title={label} className="shrink-0 whitespace-nowrap font-mono text-xs text-fg-muted tabular-nums">
+      {minutes}<span className="text-[9px]">:{seconds}</span>
+    </span>
+  );
+}
+
 export const TrainingView: React.FC<TrainingViewProps> = React.memo(({
   xpFormulas,
   routines,
   trashedRoutines,
   activeSessionRoutine,
+  sessionStartedAtMs,
   sessionFullXp,
   checkedExercises,
   onToggleExerciseCheck,
@@ -184,6 +226,7 @@ export const TrainingView: React.FC<TrainingViewProps> = React.memo(({
   onExitSession,
   onCompleteWorkout,
   onSaveRoutine,
+  onImportRoutines,
   onMoveRoutineToTrash,
   onRestoreRoutine,
   onPermanentDeleteRoutine,
@@ -212,6 +255,7 @@ export const TrainingView: React.FC<TrainingViewProps> = React.memo(({
   }, [activeSessionRoutine?.id]);
 
   // Modales: Editor de rutina y Papelera
+  const [isNewRoutineOpen, setIsNewRoutineOpen] = useState(false);
   const [isEditorOpen, setIsEditorOpen] = useState(false);
   const [isTrashOpen, setIsTrashOpen] = useState(false);
   const [editingRoutineId, setEditingRoutineId] = useState<string | null>(null);
@@ -527,9 +571,18 @@ export const TrainingView: React.FC<TrainingViewProps> = React.memo(({
         <section className="sheet-panel ndot-surface p-5 sm:p-6 space-y-5">
           <div className="flex items-start justify-between gap-3 flex-wrap">
             <div className="min-w-0">
-              <h1 className="text-xl sm:text-2xl font-bold uppercase tracking-wide text-fg">
-                {activeSessionRoutine.title}
-              </h1>
+              <div className="flex items-baseline gap-2">
+                <h1 className="min-w-0 break-words text-xl sm:text-2xl font-bold uppercase tracking-wide text-fg">
+                  {activeSessionRoutine.title}
+                </h1>
+                {sessionStartedAtMs !== null && (
+                  <SessionElapsedTime
+                    key={sessionStartedAtMs}
+                    startedAtMs={sessionStartedAtMs}
+                    label={language === 'en' ? 'Elapsed workout time' : 'Tiempo de entrenamiento'}
+                  />
+                )}
+              </div>
               <div className="flex items-center gap-2 text-xs font-mono text-fg-muted tabular-nums mt-1 flex-wrap">
                 <span>{formatCategory(activeSessionRoutine.category)}</span>
                 <span aria-hidden="true">·</span>
@@ -1132,12 +1185,11 @@ export const TrainingView: React.FC<TrainingViewProps> = React.memo(({
             <button
               type="button"
               onClick={onCompleteWorkout}
-              disabled={totalExercises > 0 && completedCount === 0}
-              className="btn-primary w-full min-h-[46px] px-4 py-2 text-sm flex items-center justify-center gap-2 whitespace-nowrap disabled:opacity-45 disabled:pointer-events-none"
+              className="btn-primary w-full min-h-[46px] px-4 py-2 text-sm flex items-center justify-center gap-2 whitespace-nowrap"
             >
               <CheckCircle2 className="w-4 h-4 shrink-0" />
               <span>{t.session_finish_btn}</span>
-              {earnedSessionXp > 0 && (
+              {completedCount > 0 && earnedSessionXp > 0 && (
                 <span className="font-mono text-xs opacity-90 tabular-nums">
                   · +{earnedSessionXp} {t.profile_xp_unit}
                 </span>
@@ -1203,7 +1255,7 @@ export const TrainingView: React.FC<TrainingViewProps> = React.memo(({
 
           <button
             type="button"
-            onClick={openCreateRoutineModal}
+            onClick={() => setIsNewRoutineOpen(true)}
             className="btn-primary min-h-[40px] px-3.5 py-1.5 text-xs flex items-center gap-1.5 whitespace-nowrap shrink-0"
           >
             <Plus className="w-4 h-4 shrink-0" />
@@ -1303,6 +1355,19 @@ export const TrainingView: React.FC<TrainingViewProps> = React.memo(({
       </div>
 
       {/* Modal: Crear / Editar Rutina */}
+      {isNewRoutineOpen && (
+        <NewRoutineDialog
+          onClose={() => setIsNewRoutineOpen(false)}
+          onCreateFromScratch={() => {
+            setIsNewRoutineOpen(false);
+            openCreateRoutineModal();
+          }}
+          onImport={(imported) => {
+            onImportRoutines(imported);
+            setIsNewRoutineOpen(false);
+          }}
+        />
+      )}
       {isEditorOpen && (
         <div
           className="fixed inset-0 z-50 flex items-end sm:items-center justify-center bg-black/75 backdrop-blur-sm p-0 sm:p-4"

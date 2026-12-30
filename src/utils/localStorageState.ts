@@ -632,6 +632,31 @@ function sanitizeDaysByIso(rawDays: unknown): Record<string, DailyActivityRecord
             ? sanitizeMuscleGroups(w.muscleGroups) ?? []
             : undefined;
         const workoutDistanceKm = sanitizePositiveMetric(w.distanceKm, 0.01, 999);
+        const elapsedSeconds =
+          typeof w.elapsedSeconds === 'number' && Number.isSafeInteger(w.elapsedSeconds) &&
+          w.elapsedSeconds >= 0
+            ? w.elapsedSeconds
+            : undefined;
+        const exercises = Array.isArray(w.exercises)
+          ? w.exercises.flatMap((exercise) => {
+              if (!exercise || typeof exercise.id !== 'string' || typeof exercise.name !== 'string') {
+                return [];
+              }
+              const weightKg = sanitizePositiveMetric(exercise.weightKg, 0.1, 2000);
+              const dropWeightsKg = Array.isArray(exercise.dropWeightsKg)
+                ? exercise.dropWeightsKg
+                    .map((weight) => sanitizePositiveMetric(weight, 0.1, 2000))
+                    .filter((weight): weight is number => weight !== undefined)
+                    .slice(-12)
+                : [];
+              return [{
+                id: exercise.id,
+                name: exercise.name.slice(0, 120),
+                ...(weightKg !== undefined ? { weightKg } : {}),
+                ...(dropWeightsKg.length > 0 ? { dropWeightsKg } : {}),
+              }];
+            })
+          : undefined;
         const completionRatio =
           typeof w.completionRatio === 'number' && Number.isFinite(w.completionRatio)
             ? Math.max(0, Math.min(1, w.completionRatio))
@@ -649,6 +674,8 @@ function sanitizeDaysByIso(rawDays: unknown): Record<string, DailyActivityRecord
               ? Math.max(1, Math.min(720, Math.round(w.durationMin)))
               : 30,
           ...(workoutDistanceKm !== undefined ? { distanceKm: workoutDistanceKm } : {}),
+          ...(elapsedSeconds !== undefined ? { elapsedSeconds } : {}),
+          ...(exercises !== undefined ? { exercises } : {}),
           xpEarned:
             typeof w.xpEarned === 'number' && Number.isFinite(w.xpEarned)
               ? Math.max(0, Math.min(MAX_TOTAL_XP, Math.floor(w.xpEarned)))
@@ -1057,6 +1084,7 @@ export function createDefaultWorkoutSession(): HydratedWorkoutSession {
   return {
     activeTab: AppTab.PROFILE,
     sessionRoutineId: null,
+    sessionStartedAtMs: null,
     isSessionViewOpen: false,
     sessionOriginTab: AppTab.TRAINING,
     checkedExercises: {},
@@ -1195,6 +1223,14 @@ export function loadWorkoutSessionFromStorage(routines: Routine[]): HydratedWork
     return {
       activeTab,
       sessionRoutineId: validRoutineId,
+      sessionStartedAtMs:
+        validRoutineId &&
+        typeof parsed.sessionStartedAtMs === 'number' &&
+        Number.isSafeInteger(parsed.sessionStartedAtMs) &&
+        parsed.sessionStartedAtMs > 0 &&
+        parsed.sessionStartedAtMs <= now
+          ? parsed.sessionStartedAtMs
+          : null,
       isSessionViewOpen,
       sessionOriginTab: isValidAppTab(parsed.sessionOriginTab)
         ? parsed.sessionOriginTab

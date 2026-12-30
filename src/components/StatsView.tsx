@@ -1,10 +1,10 @@
 /**
  * Vista de Estadísticas y Vitrina de Trofeos (Nothing OS × Cyberpunk):
  * - Resumen de sesiones semanales, XP semanal, media de pasos diarios y % de constancia.
- * - Módulo gráfico interactivo con flechas < > en la esquina superior para alternar entre 4 gráficas:
+ * - Carrusel interactivo de pasos, actividad, músculos, peso y progresión.
  *   1) Pasos semanales (con meta diaria y distancia en km)
  *   2) Grupos musculares trabajados (últimos 28 días, 10 zonas)
- *   3) Experiencia diaria ganada (Lunes a Domingo: rutinas + pasos)
+ *   3) Peso por ejercicio
  *   4) Progresión de XP y Nivel (curva de los últimos 28 días)
  * - Matriz LED de constancia de 28 días y desglose por modalidad (Fuerza / Híbrida / Cardio).
  * - Vitrina de trofeos desbloqueados ordenada por calidad (Diamante -> Bronce).
@@ -64,10 +64,19 @@ interface StatsViewProps {
   canLaunchBugHockey?: boolean;
 }
 
-type StatsChartMode = 'steps' | 'activity' | 'muscles' | 'xp' | 'trend';
+type StatsChartMode = 'steps' | 'activity' | 'muscles' | 'weight' | 'trend';
 
-const CHART_MODES: readonly StatsChartMode[] = ['steps', 'activity', 'muscles', 'xp', 'trend'];
+const CHART_MODES: readonly StatsChartMode[] = ['steps', 'activity', 'muscles', 'weight', 'trend'];
 const CATEGORIES: RoutineCategory[] = ['Fuerza', 'Híbrida', 'Cardio'];
+
+function formatWorkoutDuration(seconds: number) {
+  const minutes = Math.floor(seconds / 60);
+  const hours = Math.floor(minutes / 60);
+  const remainder = seconds % 60;
+  if (hours > 0) return `${hours} h ${minutes % 60} min`;
+  if (minutes > 0) return `${minutes} min ${remainder} s`;
+  return `${remainder} s`;
+}
 
 export const StatsView: React.FC<StatsViewProps> = React.memo(({
   todayIso,
@@ -94,9 +103,45 @@ export const StatsView: React.FC<StatsViewProps> = React.memo(({
   const [selectedMuscleIdx, setSelectedMuscleIdx] = useState<number>(0);
   const [selectedTrendIdx, setSelectedTrendIdx] = useState<number>(27);
   const [selectedGridDateIso, setSelectedGridDateIso] = useState<string | null>(null);
+  const [selectedWeightKey, setSelectedWeightKey] = useState('');
   const swipeOriginRef = useRef<{ x: number; y: number } | null>(null);
 
   const activeChartMode = CHART_MODES[chartIndex] ?? 'steps';
+  const isEnglish = language === 'en';
+  const weightOptions = useMemo(() => {
+    const weightsByExercise = new Map<string, { dateIso: string; workoutId: string; kg: number }[]>();
+    for (const dateIso of Object.keys(daysByIso).sort()) {
+      for (const workout of [...daysByIso[dateIso].completedWorkouts].reverse()) {
+        if (!workout.routineId) continue;
+        for (const exercise of workout.exercises ?? []) {
+          const kg = Math.max(exercise.weightKg ?? 0, ...(exercise.dropWeightsKg ?? []));
+          if (kg <= 0) continue;
+          const key = JSON.stringify([workout.routineId, exercise.id]);
+          const entries = weightsByExercise.get(key) ?? [];
+          entries.push({ dateIso, workoutId: workout.id, kg });
+          weightsByExercise.set(key, entries);
+        }
+      }
+    }
+
+    return routines.flatMap((routine) =>
+      routine.exercises.flatMap((exercise) => {
+        const key = JSON.stringify([routine.id, exercise.id]);
+        const entries = weightsByExercise.get(key) ?? [];
+        if (exercise.weightKg === undefined && entries.length === 0) return [];
+        return [{
+          key,
+          routineTitle: routine.title,
+          name: exercise.name,
+          configuredKg: exercise.weightKg,
+          bestKg: entries.reduce((best, entry) => Math.max(best, entry.kg), 0),
+          recent: entries.slice(-7),
+        }];
+      })
+    );
+  }, [daysByIso, routines]);
+  const selectedWeight = weightOptions.find((option) => option.key === selectedWeightKey) ?? weightOptions[0];
+
 
   useEffect(() => {
     setSelectedWeekdayIdx(todayWeekdayIdx);
@@ -337,7 +382,7 @@ export const StatsView: React.FC<StatsViewProps> = React.memo(({
       const parsedDate = parseLocalDateIso(slotIso);
       const record = daysByIso[slotIso];
       const workoutsCount = record ? record.completedWorkouts.length : 0;
-      const steps = record ? record.steps : 0;
+      const steps = record?.health?.metrics['StepsRecord.COUNT_TOTAL']?.value ?? record?.steps ?? 0;
       const xpEarned = record ? calculateDailyTotalXp(record, xpFormulas) : 0;
       return {
         dateIso: slotIso,
@@ -349,6 +394,7 @@ export const StatsView: React.FC<StatsViewProps> = React.memo(({
         workoutsCount,
         steps,
         xpEarned,
+        workouts: record?.completedWorkouts ?? [],
       };
     });
 
@@ -439,7 +485,8 @@ export const StatsView: React.FC<StatsViewProps> = React.memo(({
   const maxStepsValue = Math.max(...weeklyDaysData.map((d) => d.steps), stepGoal, 1_000);
   const maxActivityCalories = Math.max(1, ...weeklyDaysData.map(d => d.activeCalories ?? 0));
   const maxMuscleCount = Math.max(...muscleFrequencyData.map((m) => m.count), 4);
-  const maxDailyXpValue = Math.max(...weeklyDaysData.map((d) => d.xpEarned), 100);
+  const selectedSlot = twentyEightDayGrid.find((slot) => slot.dateIso === selectedGridDateIso);
+  const formatWeight = (kg: number) => `${kg.toLocaleString(locale)} kg`;
 
   const trendMinXp = Math.min(...trend28DaysData.map((d) => d.cumulativeXp));
   const trendMaxXp = Math.max(...trend28DaysData.map((d) => d.cumulativeXp));
@@ -452,8 +499,8 @@ export const StatsView: React.FC<StatsViewProps> = React.memo(({
       ? (language === 'en' ? 'Weekly activity' : 'Actividad semanal')
       : activeChartMode === 'muscles'
       ? t.stats_chart_muscles_title
-      : activeChartMode === 'xp'
-      ? t.stats_chart_xp_title
+      : activeChartMode === 'weight'
+      ? (isEnglish ? 'Exercise weight' : 'Peso por ejercicio')
       : t.stats_chart_trend_title;
 
   const focusedStepsKm = (focusedDay.distanceKm ?? focusedDay.steps * KM_PER_STEP).toLocaleString(locale, {
@@ -462,10 +509,12 @@ export const StatsView: React.FC<StatsViewProps> = React.memo(({
   });
 
   const activeHeadline =
-    activeChartMode === 'steps' || activeChartMode === 'activity' || activeChartMode === 'xp'
+    activeChartMode === 'steps' || activeChartMode === 'activity'
       ? focusedDay.fullLabel
       : activeChartMode === 'muscles'
       ? focusedMuscle.label
+      : activeChartMode === 'weight'
+      ? selectedWeight?.name ?? ''
       : focusedTrendDay.dateLabel;
 
   const activeValueReadout =
@@ -477,8 +526,12 @@ export const StatsView: React.FC<StatsViewProps> = React.memo(({
       ? totalMuscleHits28d > 0
         ? `${focusedMuscle.count} ${t.stats_sessions_short} · ${focusedMuscle.sharePct}%`
         : `0 ${t.stats_sessions_short}`
-      : activeChartMode === 'xp'
-      ? `+${focusedDay.xpEarned.toLocaleString(locale)} ${t.profile_xp_unit}`
+      : activeChartMode === 'weight'
+      ? selectedWeight?.bestKg
+        ? `${isEnglish ? 'Best' : 'Máximo'} · ${formatWeight(selectedWeight.bestKg)}`
+        : selectedWeight?.configuredKg !== undefined
+        ? `${isEnglish ? 'Planned' : 'En rutina'} · ${formatWeight(selectedWeight.configuredKg)}`
+        : ''
       : `${t.profile_level_prefix} ${focusedTrendDay.level} · ${focusedTrendDay.cumulativeXp.toLocaleString(locale)} ${t.profile_xp_unit}`;
 
   const unlockedTrophyItems = useMemo(
@@ -972,94 +1025,56 @@ export const StatsView: React.FC<StatsViewProps> = React.memo(({
           </svg>
         )}
 
-        {/* GRÁFICA 3: EXPERIENCIA DIARIA GANADA (ESTA SEMANA) */}
-        {activeChartMode === 'xp' && (
-          <svg
-            viewBox="0 0 448 164"
-            className="w-full h-40 overflow-visible"
-            role="img"
-            aria-label={t.stats_chart_xp_title}
-          >
-            {[28, 78, 128].map((yLine, lineIdx) => (
-              <line
-                key={yLine}
-                x1={0}
-                x2={448}
-                y1={yLine}
-                y2={yLine}
-                stroke="var(--app-border-strong)"
-                strokeOpacity={lineIdx === 2 ? 0.75 : 0.35}
-                strokeDasharray={lineIdx === 2 ? undefined : '2 4'}
-              />
-            ))}
-
-            {weeklyDaysData.map((dayItem, idx) => {
-              const isSelected = idx === selectedWeekdayIdx;
-              const value = dayItem.xpEarned;
-              const maxBarHeight = 108;
-              const barHeight =
-                value === 0 ? 3 : Math.max(8, (value / maxDailyXpValue) * maxBarHeight);
-              const xCenter = idx * 64 + 32;
-              const barWidth = 22;
-              const yTop = 128 - barHeight;
-
-              return (
-                <g
-                  key={dayItem.dateIso}
-                  role="button"
-                  tabIndex={0}
-                  aria-label={`${dayItem.fullLabel}: +${value} ${t.profile_xp_unit}`}
-                  onClick={() => setSelectedWeekdayIdx(idx)}
-                  onKeyDown={(e) => {
-                    if (e.key === 'Enter' || e.key === ' ') {
-                      e.preventDefault();
-                      setSelectedWeekdayIdx(idx);
-                    }
-                  }}
-                  className="cursor-pointer focus:outline-none"
+        {activeChartMode === 'weight' && (
+          <div className="h-40 flex flex-col gap-2">
+            {selectedWeight ? (
+              <>
+                <select
+                  aria-label={isEnglish ? 'Exercise' : 'Ejercicio'}
+                  value={selectedWeight.key}
+                  onChange={(event) => setSelectedWeightKey(event.target.value)}
+                  className="btn-secondary w-full min-w-0 px-3 py-1.5 text-xs text-fg"
                 >
-                  <rect x={idx * 64 + 4} y={6} width={56} height={154} fill="transparent" />
-                  <rect
-                    x={xCenter - barWidth / 2}
-                    y={yTop}
-                    width={barWidth}
-                    height={barHeight}
-                    rx={1.5}
-                    fill={
-                      isSelected
-                        ? 'var(--app-accent-fill)'
-                        : value > 0
-                        ? 'var(--app-border-strong)'
-                        : 'var(--app-elevated)'
-                    }
-                    className="transition-opacity duration-150 hover:opacity-85"
-                  />
-                  {value > 0 && isSelected && (
-                    <text
-                      x={xCenter}
-                      y={Math.max(12, yTop - 5)}
-                      textAnchor="middle"
-                      fill="var(--app-accent)"
-                      className="text-[9.5px] font-mono font-bold tabular-nums"
-                    >
-                      +{value}
-                    </text>
-                  )}
-                  <text
-                    x={xCenter}
-                    y={150}
-                    textAnchor="middle"
-                    fill="currentColor"
-                    className={`text-[11px] font-mono uppercase ${
-                      isSelected ? 'text-fg font-bold' : 'text-fg-muted'
-                    }`}
-                  >
-                    {dayItem.shortLabel}
-                  </text>
-                </g>
-              );
-            })}
-          </svg>
+                  {weightOptions.map((option) => (
+                    <option key={option.key} value={option.key}>
+                      {option.routineTitle} · {option.name}
+                    </option>
+                  ))}
+                </select>
+                {selectedWeight.recent.length > 0 ? (
+                  <ul className="flex flex-1 items-stretch gap-2 min-h-0">
+                    {selectedWeight.recent.map(({ dateIso, workoutId, kg }) => {
+                      const date = parseLocalDateIso(dateIso);
+                      const label = `${date.getDate()} ${monthShortNames[date.getMonth()]}`;
+                      return (
+                        <li key={workoutId} className="flex flex-1 min-w-0 flex-col items-center gap-1">
+                          <div className="flex flex-1 w-full flex-col items-center justify-end border-b border-subtle">
+                            <span className="font-mono text-[10px] text-fg tabular-nums">
+                              {kg.toLocaleString(locale)}
+                            </span>
+                            <div
+                              aria-hidden="true"
+                              className="w-3 max-w-full rounded-t-sm bg-accent-fill"
+                              style={{ height: `${(kg / selectedWeight.bestKg) * 70}%` }}
+                            />
+                          </div>
+                          <span className="text-[9px] text-fg-muted whitespace-nowrap">{label}</span>
+                        </li>
+                      );
+                    })}
+                  </ul>
+                ) : (
+                  <p className="m-auto text-center text-xs text-fg-muted">
+                    {isEnglish ? 'Finish a workout to see your progress.' : 'Termina un entrenamiento para ver tu progreso.'}
+                  </p>
+                )}
+              </>
+            ) : (
+              <p className="m-auto text-center text-xs text-fg-muted">
+                {isEnglish ? 'Add weight to an exercise to start tracking it.' : 'Añade peso a un ejercicio para empezar a registrarlo.'}
+              </p>
+            )}
+          </div>
         )}
 
         {/* GRÁFICA 4: CURVA DE PROGRESIÓN DE XP Y NIVEL (ÚLTIMOS 28 DÍAS) */}
@@ -1185,27 +1200,6 @@ export const StatsView: React.FC<StatsViewProps> = React.memo(({
             <h2 className="text-base font-bold uppercase tracking-wide text-fg shrink-0">
               {t.stats_28_days}
             </h2>
-            {(() => {
-              const selectedSlot = selectedGridDateIso
-                ? twentyEightDayGrid.find((s) => s.dateIso === selectedGridDateIso)
-                : null;
-              if (!selectedSlot) return null;
-              return (
-                <span className="font-mono text-[11px] text-fg-secondary tabular-nums truncate">
-                  <span className="text-fg font-semibold">{selectedSlot.dateLabel}</span>
-                  {' · '}
-                  {selectedSlot.workoutsCount > 0
-                    ? `${selectedSlot.workoutsCount} ${t.stats_sessions_short}`
-                    : `${selectedSlot.steps.toLocaleString(locale)} ${t.stats_steps_unit_lower}`}
-                  {selectedSlot.xpEarned > 0 && (
-                    <span className="text-accent font-bold">
-                      {' · +'}
-                      {selectedSlot.xpEarned.toLocaleString(locale)} {t.profile_xp_unit}
-                    </span>
-                  )}
-                </span>
-              );
-            })()}
           </div>
           <div className="grid grid-cols-7 gap-1.5">
             {gridDayHeaders.map((label, idx) => (
@@ -1254,6 +1248,49 @@ export const StatsView: React.FC<StatsViewProps> = React.memo(({
               );
             })}
           </div>
+          {selectedSlot && (
+            <div className="border-t border-subtle pt-3 space-y-3">
+              <div aria-live="polite" className="flex flex-wrap items-baseline gap-x-3 gap-y-1">
+                <h3 className="text-sm font-bold text-fg">{selectedSlot.dateLabel}</h3>
+                <span className="font-mono text-[11px] text-fg-secondary tabular-nums">
+                  {selectedSlot.steps.toLocaleString(locale)} {t.stats_steps_unit_lower}
+                </span>
+                <span className="font-mono text-[11px] text-accent tabular-nums">
+                  +{selectedSlot.xpEarned.toLocaleString(locale)} {t.profile_xp_unit}
+                </span>
+              </div>
+              {selectedSlot.workouts.map((workout) => (
+                <div key={workout.id} className="rounded border border-subtle bg-canvas px-3 py-2 space-y-2">
+                  <div className="space-y-0.5">
+                    <h4 className="text-sm font-semibold text-fg break-words">{workout.title}</h4>
+                    <p className="font-mono text-[11px] text-fg-secondary tabular-nums">
+                      {workout.elapsedSeconds === undefined
+                        ? `≈ ${workout.durationMin.toLocaleString(locale)} min`
+                        : formatWorkoutDuration(workout.elapsedSeconds)}
+                      {workout.distanceKm !== undefined && ` · ${workout.distanceKm.toLocaleString(locale)} km`}
+                    </p>
+                  </div>
+                  {Boolean(workout.exercises?.length) && (
+                    <ul className="space-y-1 border-t border-subtle pt-2">
+                      {workout.exercises?.map((exercise) => (
+                        <li key={exercise.id} className="flex flex-wrap justify-between gap-x-3 text-xs">
+                          <span className="text-fg-secondary min-w-0 break-words">{exercise.name}</span>
+                          {(exercise.weightKg !== undefined || Boolean(exercise.dropWeightsKg?.length)) && (
+                            <span className="font-mono text-fg tabular-nums">
+                              {[exercise.weightKg, ...(exercise.dropWeightsKg ?? [])]
+                                .filter((weight): weight is number => weight !== undefined)
+                                .map(formatWeight)
+                                .join(' → ')}
+                            </span>
+                          )}
+                        </li>
+                      ))}
+                    </ul>
+                  )}
+                </div>
+              ))}
+            </div>
+          )}
         </section>
 
         {/* Modalidades */}

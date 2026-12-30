@@ -137,28 +137,26 @@ export const PointsSystemInfoModal: React.FC<PointsSystemInfoModalProps> = ({
           </button>
         </div>
 
+        {onOpenTutorial && (
+          <button
+            type="button"
+            data-secret-info-reset="true"
+            onClick={() => {
+              onClose();
+              onOpenTutorial();
+            }}
+            className="btn-secondary mt-4 w-full min-h-[42px] px-3.5 py-2 text-xs flex items-center justify-center gap-2 whitespace-nowrap"
+          >
+            <Compass className="w-4 h-4 text-accent shrink-0" />
+            <span>{t.tutorial_open_btn}</span>
+          </button>
+        )}
+
         <div className="pt-4 space-y-3.5 text-xs sm:text-sm leading-relaxed text-fg-secondary">
           {paragraphs.map((paragraph, index) => (
             <p key={index}>{paragraph}</p>
           ))}
         </div>
-
-        {onOpenTutorial && (
-          <div className="mt-5 pt-4 border-t border-subtle">
-            <button
-              type="button"
-              data-secret-info-reset="true"
-              onClick={() => {
-                onClose();
-                onOpenTutorial();
-              }}
-              className="btn-secondary w-full min-h-[42px] px-3.5 py-2 text-xs flex items-center justify-center gap-2 whitespace-nowrap"
-            >
-              <Compass className="w-4 h-4 text-accent shrink-0" />
-              <span>{t.tutorial_open_btn}</span>
-            </button>
-          </div>
-        )}
       </div>
     </div>
   );

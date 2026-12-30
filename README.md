@@ -2,7 +2,7 @@
 
 Upgrade Fitness es una app para registrar entrenamientos de fuerza y seguir tu progreso. Permite crear rutinas, anotar series y repeticiones, usar un temporizador de descanso y consultar la actividad semanal. La lectura de Health Connect es opcional.
 
-**Android 9 o posterior · Versión 1.1.3**
+**Android 9 o posterior · Versión 1.1.5**
 
 [Compilar la APK](#compilar-la-apk) · [Cambios y permisos](ANDROID.md) · [Reportar un fallo](https://github.com/fernandodiazlopez-eng/Brote/issues/new)
 

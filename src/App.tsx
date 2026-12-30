@@ -39,6 +39,7 @@ import { OnboardingTutorial } from './components/OnboardingTutorial';
 import { ProfileView } from './components/ProfileView';
 import { StatsView } from './components/StatsView';
 import { TrainingView } from './components/TrainingView';
+import type { RoutineFromCode } from './utils/routineCode';
 import { TrophyUnlockBanner } from './components/TrophyUnlockBanner';
 import {
   BUG_HATS_CATALOG,
@@ -804,6 +805,7 @@ export default function App() {
   const [sessionRoutineId, setSessionRoutineId] = useState<string | null>(
     initialSession.sessionRoutineId
   );
+  const [sessionStartedAtMs, setSessionStartedAtMs] = useState(initialSession.sessionStartedAtMs);
   const [isSessionViewOpen, setIsSessionViewOpen] = useState<boolean>(
     initialSession.isSessionViewOpen
   );
@@ -1148,6 +1150,7 @@ export default function App() {
   const sessionSnapshot: ActiveWorkoutSessionState = {
     activeTab,
     sessionRoutineId,
+    sessionStartedAtMs,
     isSessionViewOpen,
     sessionOriginTab,
     checkedExercises,
@@ -1213,6 +1216,7 @@ export default function App() {
   }, [
     activeTab,
     sessionRoutineId,
+    sessionStartedAtMs,
     isSessionViewOpen,
     sessionOriginTab,
     checkedExercises,
@@ -1555,6 +1559,9 @@ export default function App() {
   const openOrResumeRoutineSession = useCallback(
     (routineId: string, originTab: AppTab) => {
       setSessionOriginTab(originTab);
+      if (sessionRoutineId !== routineId || sessionStartedAtMs === null) {
+        setSessionStartedAtMs(Date.now());
+      }
       if (sessionRoutineId !== routineId) {
         setSessionRoutineId(routineId);
         setCheckedExercises({});
@@ -1568,7 +1575,7 @@ export default function App() {
       setTabTeleportToken((n) => n + 1);
       setActiveTab(AppTab.TRAINING);
     },
-    [sessionRoutineId]
+    [sessionRoutineId, sessionStartedAtMs]
   );
 
   const handleStartRoutineFromTraining = useCallback(
@@ -1599,17 +1606,34 @@ export default function App() {
     hasDropsetActivity ||
     countdownRemMs < countdownTargetSec * 1000;
 
-  const handleExitSessionView = useCallback(() => {
+  const closeWorkoutSession = useCallback(() => {
+    stopTimerAlarm();
+    setIsAlarmRinging(false);
+    setStopwatchStartMs(null);
+    setStopwatchAccumMs(0);
+    setCountdownEndMs(null);
+    setCountdownRemMs(countdownTargetSec * 1000);
+    setCheckedExercises({});
+    setDropsetByExercise({});
+    setRepCounter(0);
+    setSessionRoutineId(null);
+    setSessionStartedAtMs(null);
     setIsSessionViewOpen(false);
-    if (!hasSessionProgress) {
-      setSessionRoutineId(null);
+    setActiveTab(sessionOriginTab);
+  }, [countdownTargetSec, sessionOriginTab]);
+
+  const handleExitSessionView = useCallback(() => {
+    if (hasSessionProgress) {
+      setIsSessionViewOpen(false);
+      setActiveTab(sessionOriginTab);
+    } else {
+      closeWorkoutSession();
     }
     if (sessionOriginTab !== AppTab.PROFILE) {
       setXpPulseToken(0);
     }
     setTabTeleportToken((n) => n + 1);
-    setActiveTab(sessionOriginTab);
-  }, [hasSessionProgress, sessionOriginTab]);
+  }, [closeWorkoutSession, hasSessionProgress, sessionOriginTab]);
 
   const handleToggleExerciseCheck = useCallback((exerciseId: string) => {
     setCheckedExercises((prev) => ({
@@ -1698,14 +1722,13 @@ export default function App() {
     const completedExercises = activeSessionRoutine.exercises.filter((ex) =>
       Boolean(checkedExercises[ex.id])
     );
-    if (totalExercises > 0 && completedExercises.length === 0) {
+    const isContinuousCardio = activeSessionRoutine.category === 'Cardio' && totalExercises === 0;
+    if (completedExercises.length === 0 && !isContinuousCardio) {
+      closeWorkoutSession();
       return;
     }
     const completionRatio =
       totalExercises > 0 ? completedExercises.length / totalExercises : 1;
-
-    stopTimerAlarm();
-    setIsAlarmRinging(false);
 
     const now = Date.now();
     const realToday = getTodayDateIso();
@@ -1715,6 +1738,9 @@ export default function App() {
     );
     const stopwatchMinutes = Math.floor(elapsedStopwatchSec / 60);
     const effectiveDurationMin = Math.max(activeSessionRoutine.durationMin, stopwatchMinutes);
+    const elapsedSeconds = sessionStartedAtMs === null
+      ? undefined
+      : Math.max(0, Math.floor((now - sessionStartedAtMs) / 1000));
 
     const nowDate = new Date();
     const timeLabel = `${String(nowDate.getHours()).padStart(2, '0')}:${String(
@@ -1751,6 +1777,16 @@ export default function App() {
         title: activeSessionRoutine.title,
         category: activeSessionRoutine.category,
         durationMin: effectiveDurationMin,
+        ...(elapsedSeconds !== undefined ? { elapsedSeconds } : {}),
+        exercises: completedExercises.map((exercise) => {
+          const drops = dropsetByExercise[exercise.id]?.drops;
+          return {
+            id: exercise.id,
+            name: exercise.name,
+            ...(exercise.weightKg !== undefined ? { weightKg: exercise.weightKg } : {}),
+            ...(drops?.length ? { dropWeightsKg: [...drops] } : {}),
+          };
+        }),
         ...(workoutDistanceKm && workoutDistanceKm > 0
           ? { distanceKm: workoutDistanceKm }
           : {}),
@@ -1781,16 +1817,7 @@ export default function App() {
     });
 
     setTodayIso(realToday);
-    setStopwatchStartMs(null);
-    setStopwatchAccumMs(0);
-    setCountdownEndMs(null);
-    setCountdownRemMs(countdownTargetSec * 1000);
-    setCheckedExercises({});
-    setDropsetByExercise({});
-    setRepCounter(0);
-    setSessionRoutineId(null);
-    setIsSessionViewOpen(false);
-    setActiveTab(sessionOriginTab);
+    closeWorkoutSession();
 
     const snap = latestAppStateRef.current;
     const snapToday = getDailyRecord(snap.daysByIso, realToday);
@@ -1816,10 +1843,11 @@ export default function App() {
   }, [
     activeSessionRoutine,
     checkedExercises,
+    dropsetByExercise,
+    sessionStartedAtMs,
     stopwatchAccumMs,
     stopwatchStartMs,
-    countdownTargetSec,
-    sessionOriginTab,
+    closeWorkoutSession,
     isBugUnlocked,
     triggerBugQuickReaction,
   ]);
@@ -1902,6 +1930,27 @@ export default function App() {
     });
   }, []);
 
+  const handleImportRoutines = useCallback((imported: RoutineFromCode[]) => {
+    const token = Array.from(crypto.getRandomValues(new Uint32Array(4)), (value) => value.toString(16).padStart(8, '0')).join('');
+    setAppState((prev) => {
+      const newRoutines = imported.map((routine, index): Routine => {
+        const id = `rt-import-${token}-${index}`;
+        const exercises = routine.exercises.map((exercise, exerciseIndex) => ({
+          ...exercise,
+          id: `${id}-exercise-${exerciseIndex}`,
+        }));
+        return {
+          ...routine,
+          id,
+          exercises,
+          muscleGroups: extractMuscleGroupsFromExercises(exercises),
+          xpReward: calculateRoutineBaseXp(routine.category, routine.durationMin, prev.xpFormulas),
+        };
+      });
+      return { ...prev, routines: [...newRoutines, ...prev.routines] };
+    });
+  }, []);
+
   const handleMoveRoutineToTrash = useCallback(
     (routineId: string) => {
       setAppState((prev) => {
@@ -1927,6 +1976,7 @@ export default function App() {
         setDropsetByExercise({});
         setRepCounter(0);
         setSessionRoutineId(null);
+        setSessionStartedAtMs(null);
         setIsSessionViewOpen(false);
       }
     },
@@ -2298,6 +2348,7 @@ export default function App() {
     setDropsetByExercise({});
     setRepCounter(0);
     setSessionRoutineId(null);
+    setSessionStartedAtMs(null);
     setIsSessionViewOpen(false);
     setTrophyQueue([]);
     setBugMilestoneQueue([]);
@@ -2942,6 +2993,7 @@ export default function App() {
               activeSessionRoutine={
                 isSessionViewOpen && !isTutorialOpen ? activeSessionRoutine : null
               }
+              sessionStartedAtMs={sessionStartedAtMs}
               sessionFullXp={sessionFullXp}
               checkedExercises={checkedExercises}
               onToggleExerciseCheck={handleToggleExerciseCheck}
@@ -2965,6 +3017,7 @@ export default function App() {
               onExitSession={handleExitSessionView}
               onCompleteWorkout={handleCompleteWorkout}
               onSaveRoutine={handleSaveRoutine}
+              onImportRoutines={handleImportRoutines}
               onMoveRoutineToTrash={handleMoveRoutineToTrash}
               onRestoreRoutine={handleRestoreRoutine}
               onPermanentDeleteRoutine={handlePermanentDeleteRoutine}

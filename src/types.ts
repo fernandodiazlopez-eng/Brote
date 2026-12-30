@@ -87,12 +87,21 @@ export interface Routine {
   deletedAt?: string;
 }
 
+export interface CompletedWorkoutExercise {
+  id: string;
+  name: string;
+  weightKg?: number;
+  dropWeightsKg?: number[];
+}
+
 export interface CompletedWorkout {
   id: string;
   routineId?: string;
   title: string;
   category: RoutineCategory;
   durationMin: number;
+  elapsedSeconds?: number;
+  exercises?: CompletedWorkoutExercise[];
   distanceKm?: number;
   xpEarned: number;
   timeLabel: string;
@@ -225,6 +234,7 @@ export interface ExerciseDropsetSessionState {
 export interface ActiveWorkoutSessionState {
   activeTab: AppTab;
   sessionRoutineId: string | null;
+  sessionStartedAtMs: number | null;
   isSessionViewOpen: boolean;
   sessionOriginTab: AppTab;
   checkedExercises: Record<string, boolean>;
