@@ -7,6 +7,7 @@ export interface AndroidHealthSummary {
   readErrors?: string[]; error?: string;
 }
 export interface UpgradeAndroidBridge {
+  setLightSystemBars?(light: boolean): void;
   startTimer(seconds: number, label: string): void;
   stopTimer(): void;
   saveBackup(content: string): void;

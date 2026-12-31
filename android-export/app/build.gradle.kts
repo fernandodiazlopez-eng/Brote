@@ -10,8 +10,8 @@ android {
         applicationId = "com.upgrade.fitness"
         minSdk = 28
         targetSdk = 35
-        versionCode = 7
-        versionName = "1.1.5"
+        versionCode = 12
+        versionName = "1.1.10"
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }

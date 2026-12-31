@@ -44,6 +44,7 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.appcompat.app.AppCompatActivity
 import androidx.core.app.NotificationCompat
 import androidx.core.content.ContextCompat
+import androidx.core.view.WindowCompat
 import androidx.health.connect.client.HealthConnectClient
 import androidx.health.connect.client.PermissionController
 import androidx.health.connect.client.permission.HealthPermission
@@ -299,6 +300,20 @@ class MainActivity : AppCompatActivity() {
     }
 
     inner class AndroidNativeBridge {
+        @JavascriptInterface
+        fun setLightSystemBars(light: Boolean) {
+            runOnUiThread {
+                if (Build.VERSION.SDK_INT < 35) {
+                    window.statusBarColor = Color.parseColor(if (light) "#EEEFEF" else "#090A0C")
+                    window.navigationBarColor = Color.parseColor(if (light) "#FFFFFF" else "#090A0C")
+                }
+                WindowCompat.getInsetsController(window, window.decorView).apply {
+                    isAppearanceLightStatusBars = light
+                    isAppearanceLightNavigationBars = light
+                }
+            }
+        }
+
 
         @JavascriptInterface
         fun syncRoutineReminders(lastWorkoutMs: Long, plannedDates: String, language: String) {

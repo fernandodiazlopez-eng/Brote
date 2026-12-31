@@ -209,8 +209,8 @@ export const BugPixelGraphic: React.FC<BugPixelGraphicProps> = React.memo(({
           fill={isSuperSaiyan ? '#ffd60a' : 'var(--app-accent-fill)'}
         />
         {/* Brillo especular pixelado sutil en la esquina superior izquierda */}
-        <rect x={3} y={2} width={2} height={1} fill="#ffffff" fillOpacity={isSuperSaiyan ? 0.55 : 0.28} />
-        <rect x={2} y={3} width={1} height={1} fill="#ffffff" fillOpacity={isSuperSaiyan ? 0.42 : 0.22} />
+        <rect className="bug-reflection" x={3} y={2} width={2} height={1} fill="#ffffff" fillOpacity={isSuperSaiyan ? 0.55 : 0.28} />
+        <rect className="bug-reflection" x={2} y={3} width={1} height={1} fill="#ffffff" fillOpacity={isSuperSaiyan ? 0.42 : 0.22} />
 
         {/* Ojos Super Saiyajin turquesa-esmeralda o expresiones normales 8-bits */}
         {isSuperSaiyan ? (
@@ -229,28 +229,28 @@ export const BugPixelGraphic: React.FC<BugPixelGraphicProps> = React.memo(({
         ) : (
           <>
             {expression === 'neutral' && (
-              <g fill="var(--app-accent-fg)">
+              <g fill="var(--bug-eye-fill, var(--app-accent-fg))">
                 <rect x={4 + gazeX} y={6 + gazeY} width={2} height={3} />
                 <rect x={10 + gazeX} y={6 + gazeY} width={2} height={3} />
               </g>
             )}
 
             {expression === 'blink' && (
-              <g fill="var(--app-accent-fg)">
+              <g fill="var(--bug-eye-fill, var(--app-accent-fg))">
                 <rect x={4 + gazeX} y={7 + gazeY} width={2} height={1} />
                 <rect x={10 + gazeX} y={7 + gazeY} width={2} height={1} />
               </g>
             )}
 
             {expression === 'sleeping' && (
-              <g fill="var(--app-accent-fg)">
+              <g fill="var(--bug-eye-fill, var(--app-accent-fg))">
                 <rect x={3} y={8} width={4} height={1} />
                 <rect x={9} y={8} width={4} height={1} />
               </g>
             )}
 
             {expression === 'happy' && (
-              <g fill="var(--app-accent-fg)">
+              <g fill="var(--bug-eye-fill, var(--app-accent-fg))">
                 {/* Arco feliz izquierdo (^ sin corazones) */}
                 <rect x={3} y={8} width={1} height={1} />
                 <rect x={4} y={7} width={2} height={1} />
@@ -263,7 +263,7 @@ export const BugPixelGraphic: React.FC<BugPixelGraphicProps> = React.memo(({
             )}
 
             {expression === 'sad' && (
-              <g fill="var(--app-accent-fg)">
+              <g fill="var(--bug-eye-fill, var(--app-accent-fg))">
                 {/* Ojos tristes inclinados hacia el exterior */}
                 <rect x={4} y={7} width={2} height={1} />
                 <rect x={3} y={8} width={2} height={1} />
@@ -275,7 +275,7 @@ export const BugPixelGraphic: React.FC<BugPixelGraphicProps> = React.memo(({
             {expression === 'confused' && (
               <g>
                 {/* Mirada confundida asimétrica mirando al usuario */}
-                <g fill="var(--app-accent-fg)">
+                <g fill="var(--bug-eye-fill, var(--app-accent-fg))">
                   <rect x={3} y={4} width={3} height={1} />
                   <rect x={3} y={6} width={3} height={3} />
                   <rect x={9} y={6} width={4} height={1} />
@@ -296,9 +296,9 @@ export const BugPixelGraphic: React.FC<BugPixelGraphicProps> = React.memo(({
               <g>
                 <rect x={7} y={-8} width={2} height={3.5} fill="var(--app-accent-fill)" />
                 <rect x={7} y={-3.5} width={2} height={1.5} fill="var(--app-accent-fill)" />
-                <rect x={3} y={5} width={4} height={4} fill="var(--app-accent-fg)" />
+                <rect x={3} y={5} width={4} height={4} fill="var(--bug-eye-fill, var(--app-accent-fg))" />
                 <rect x={4} y={6} width={2} height={2} fill="var(--app-accent-fill)" />
-                <rect x={9} y={5} width={4} height={4} fill="var(--app-accent-fg)" />
+                <rect x={9} y={5} width={4} height={4} fill="var(--bug-eye-fill, var(--app-accent-fg))" />
                 <rect x={10} y={6} width={2} height={2} fill="var(--app-accent-fill)" />
               </g>
             )}

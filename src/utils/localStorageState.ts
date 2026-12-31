@@ -1,3 +1,4 @@
+import { getAndroidBridge } from './androidBridge';
 import { sanitizeHealthDay } from './healthData';
 /**
  * Gestión de persistencia en localStorage, aplicación del tema visual Nothing/Cyberpunk
@@ -223,10 +224,11 @@ export function applyThemeToDocument(
         : isLight && lum > 0.94
         ? 'rgba(12, 13, 16, 0.09)'
         : `rgba(${rgb[0]}, ${rgb[1]}, ${rgb[2]}, ${isLight ? 0.14 : 0.15})`;
-    const accentGlow =
-      !isLight && lum < 0.05
-        ? 'rgba(255, 255, 255, 0.28)'
-        : `rgba(${rgb[0]}, ${rgb[1]}, ${rgb[2]}, ${isLight ? 0.28 : 0.38})`;
+    const accentGlow = isLight
+      ? 'transparent'
+      : lum < 0.05
+      ? 'rgba(255, 255, 255, 0.28)'
+      : `rgba(${rgb[0]}, ${rgb[1]}, ${rgb[2]}, 0.38)`;
 
     const muscleLoaded = isLight
       ? lum > 0.78
@@ -268,8 +270,10 @@ export function applyThemeToDocument(
 
   const metaTheme = document.querySelector('meta[name="theme-color"]');
   if (metaTheme) {
-    metaTheme.setAttribute('content', isLight ? '#eeeeec' : '#08080a');
+    metaTheme.setAttribute('content', isLight ? '#eeefef' : '#08080a');
   }
+
+  getAndroidBridge()?.setLightSystemBars?.(isLight);
 
   const manifestLink = document.querySelector('link[rel="manifest"]');
   if (manifestLink) {
